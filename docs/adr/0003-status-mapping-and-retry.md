@@ -24,6 +24,7 @@
 - **重新转换（grilling 2026-09-11，H3）**：对终态行（`Succeeded` / `SucceededWithWarnings` / `Skipped`）提供「重新转换」：置回 `Pending` + `ClearResultFields()`，复用重试语义；`OutputPath` 由下一次 `Apply` 决定。补上状态机缺失的「终态 → 待处理」入口（否则唯一路径是删行再加）。**UI 入口（grilling R3，I5）**：行右键菜单「重新转换」，仅终态行可用；双击保留「打开 PDF」；「重试失败」按钮不变（仅 `Failed`/`Cancelled`）。**命名稳定性（I6 复核）**：列表顺序不变、贪心分配确定 ⇒ 重新转换的行再分配得同名；仅「删行再加」可换位改名（K11 已接受）。
 - **`ClearResultFields`**：清警告计数/分组/字体/错误/消息/页数/耗时/exit 字段；保留 `Id`/`SourcePath`；`OutputPath` 由下一次 `Apply` 决定。
 - **页脚/进度**：页脚对**全表** LINQ；ProgressBar 只用本轮 runIds 快照（`Maximum`=快照 Pending 数，`Value`=快照内已入终态数）。
+- **标量列映射（grilling R5，L2）**：仅 `Succeeded` / `SucceededWithWarnings` 写入 `PageCount` / `ElapsedMs`。`Skipped` / `Failed` / `Cancelled` 保持 `null`（网格空白）。`WarningCount` 仍按 JSON（无则 0）。skipped JSON 虽带 `total_pages: 0`，不得显示为页数 0——「尚未转换」与「零页」不是一回事。J6 的 DTO `int?` 只覆盖字段缺失，不覆盖 JSON 显式 0。
 
 ## Consequences
 

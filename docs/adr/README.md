@@ -1,6 +1,6 @@
 # ADR 索引 — OfdPipe GUI
 
-所有 ADR 的输入源为 `docs/design.md`（2026-09-11 评审修订，round 1/2/3）与 grill-with-docs 访谈产出（2026-09-11，R1–R3）。产品决策在 grilling 锁定（K1–K23），本文不重开已锁决策；访谈只做压力测试与缺口补记。
+所有 ADR 的输入源为 `docs/design.md`（2026-09-11 评审修订，round 1/2/3）与 grill-with-docs 访谈产出（2026-09-11，R1–R5）。产品决策在 grilling 锁定（K1–K23 + G/H/I/J/L），本文不重开已锁决策；访谈只做压力测试与缺口补记。
 
 | ADR | 标题 | 状态 |
 |-----|------|------|
@@ -12,7 +12,7 @@
 
 ## 开放问题
 
-无。访谈已于 2026-09-11 R3 收口（K1–K23 + G1–G5 + H1–H3 + I1–I11）；此后不再重开。
+无。访谈已于 2026-09-11 R5 收口（K1–K23 + G1–G5 + H1–H3 + I1–I11 + J1–J10 + L1–L5）。
 
 ## round 1 修订（2026-09-11）
 
@@ -43,7 +43,16 @@
 - design.md：J6 `ReportItem` 标量字段可空化（`int?` 防 0 误显）；J8 Flatten 候选无界迭代生成器；J9 `ClearResultFields` 批量更新事件风暴抑制
 - glossary：同步 `OutputSnapshot`、`Killed`、`单实例（Mutex）` 等词条
 
-评审全集：K1–K23 + R1（G1–G5）+ R2（H1–H3）+ R3（I1–I11）+ R4（J1–J10）。进入 PR 实施阶段。
+评审全集：K1–K23 + R1（G1–G5）+ R2（H1–H3）+ R3（I1–I11）+ R4（J1–J10）+ R5（L1–L5）。进入 PR 实施阶段（仍需明确「开始实现」）。
+
+## round 5 grill-with-docs（2026-09-11）
+
+- 0001：版本对等比较规则为 `Trim()` 后 Ordinal 等于 `ofdpipe {ExpectedCliVersion}`（L5）
+- 0002：`ConvertAsync` 不抛；Session 禁止假 `Running`，抛错后续继续（L4）
+- 0003：页数/耗时仅成功两态写入；跳过/失败/取消空白（L2）
+- 0005：取消按钮与 FormClosing 同等确认（L1）；「打开所在文件夹」= 输出 PDF（L3）
+- design.md：文末新增「grill-with-docs R5 评审补记」；对齐 R4 正文漂移（Yield→Delay、FileLength、`int?`、CurrentRow）
+- glossary：新增版本对等 / 取消确认 / 标量列映射 / 打开所在文件夹 / 假 Running 禁止；不变式「无假 Running」
 
 
 ## 状态定义

@@ -27,6 +27,8 @@
 - **无持久化（K14）**：V1 不写 AppData 设置。每次启动：sidecar、不跳过、输出目录空。避免 U 盘拷走后仍读本机 AppData。
 - **版本探测（K15）**：`Shown` 启动 `TryGetVersionAsync`（best-effort，不 `Wait`，3s 超时 TryKill，读 stdout）；失败/空串 → 状态栏「版本未知」，永不阻止启动。失败/超时不抛给 UI。
 - **未处理异常（K16）**：Start 处理器 `try/catch (when !_closing)`；其余走 WinForms 默认。无日志服务；结果在网格；可「复制错误到剪贴板」。
+- **取消确认（grilling R5，L1）**：工具栏「取消」先弹确认框，文案与 FormClosing 同等点名「覆盖已有 PDF 时原文件可能已损坏」，动词为「确定取消？」。否 → 不 `cts.Cancel()`。是 → `cts.Cancel()`。确认时**不**禁用整个窗体（取消后用户还要看网格；这与 FormClosing 的 `this.Enabled=false` 不同）。
+- **打开所在文件夹（grilling R5，L3）**：右键菜单对规划的 **输出 PDF** 路径执行 `explorer.exe /select`。不是源 OFD。文件可不存在；父目录不存在才 MessageBox。
 
 ## Consequences
 

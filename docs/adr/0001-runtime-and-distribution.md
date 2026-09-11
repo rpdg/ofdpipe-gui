@@ -14,7 +14,7 @@
 - **单托管 exe**：Gui `Compile Include` Core 的 `.cs`（**必须** `Exclude` Core 的 `obj\**\*.cs` 与 `bin\**\*.cs`，否则 CS0579），禁止 `ProjectReference` Core。Core classlib 仅供测试单独编译。
 - **JSON 序列化**：BCL `DataContractJsonSerializer` + `[DataMember(Name=…)]` DTO。不引入 Newtonsoft.Json / System.Text.Json（xcopy 无第三方托管 DLL）。
 - **发布**：`dotnet build src/OfdPipe.Gui/OfdPipe.Gui.csproj -c Release`，zip `bin\Release\net48\`；不依赖 `/p:Platform=x64`（SDK sln 常为 AnyCPU，会指错输出目录）。
-- **版本对等软警告（grilling 2026-09-11，G3）**：`-V` 探测结果与预期 `0.1.0-beta.2` 不匹配时，状态栏显示软警告（区别于普通「版本未知」），**永不**弹模态/阻止启动。理由：同事可能拷错 `ofdpipe.exe`，schema/行为漂移会让解析失败显得含糊——早提示胜过含糊 Failed。机制在 `TryGetVersionAsync` 的 continuation（ADR-0005）。**预期版本设命名常量（grilling R3，I7）**：如 `ExpectedCliVersion = "0.1.0-beta.2"`，CLI 升级按整文件夹替换，常量随发布更新，不散落字符串字面量。
+- **版本对等软警告（grilling 2026-09-11，G3 / R5，L5）**：`-V` 探测结果与预期 `0.1.0-beta.2` 不匹配时，状态栏显示软警告（区别于普通「版本未知」），**永不**弹模态/阻止启动。理由：同事可能拷错 `ofdpipe.exe`，schema/行为漂移会让解析失败显得含糊——早提示胜过含糊 Failed。机制在 `TryGetVersionAsync` 的 continuation（ADR-0005）。**预期版本设命名常量（grilling R3，I7）**：如 `ExpectedCliVersion = "0.1.0-beta.2"`，CLI 升级按整文件夹替换，常量随发布更新，不散落字符串字面量。**比较规则（L5）**：`stdout.Trim()` 必须区分大小写地等于 `ofdpipe {ExpectedCliVersion}`；不用 `Contains`（避免 `0.1.0-beta.20` 误匹配）。三态：相等 → 显示 Trim 文本；有输出但不匹配 → 软警告；失败/超时/空串 → 「版本未知」。
 
 ## Consequences
 

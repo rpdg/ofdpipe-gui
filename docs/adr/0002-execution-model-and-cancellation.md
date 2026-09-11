@@ -15,6 +15,7 @@
 - **管道排空**：固定顺序 1–6（Start → CopyToAsync ×2 → Register TryKill → WaitForExit → await copy → UTF-8 解码）。**禁止** WaitForExit 后再读管道（满则死锁）；**禁止** BeginErrorReadLine 作为唯一读取手段。仅 UTF-8，不做 GBK 回退。
 - **K20 删除不完整输出**：启动前记录目标 `exists + LastWriteTimeUtc + FileLength`；Kill 后 `ShouldDeleteOutput`（纯函数）命中（新出现/时间戳变/大小变）即删 `.pdf`，补偿 FAT32 2s 时间戳精度边界，删除操作加微重试与异常吸收（J5）。未改动的已有文件不删。
 - **K23 接受原地覆盖数据丢失**：默认覆盖时 ofdpipe 直接截断目标 PDF；中途取消会删掉已改写文件，原内容**无法恢复**。V1 不做 temp-then-replace（那会改变 `--skip-existing` 语义）。要保原件必须勾选跳过。
+- **Runner 不抛 / 无假 Running（grilling R5，L4）**：`ConvertAsync` 不得向外抛——启动失败进 `StartException`，其它进 `ParseError` / stderr 字段。`ConversionSession` 每行 `try/finally`：离开时若仍 `Running` → `Failed` + 异常原文，然后**继续**后续 Pending（与行级 Win32 启动失败一致）。禁止 `IsRunning==false` 后列表里还留着无法重试、无法移除的「转换中」。
 
 ## Consequences
 

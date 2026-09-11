@@ -6,7 +6,7 @@
 | 作者 | OfdPipe GUI design |
 | 日期 | 2026-09-11 |
 | 状态 | Draft |
-| 修订 | 2026-09-11 评审修订（round 1 Issues 1–21；round 2 flatten 全路径 / glob Exclude / Kill-during-wait / TryGetVersionAsync / FormClosing / stdio 顺序）；2026-09-11 grill-with-docs 追加（R1：G1–G5；R2：H1–H3；R3：I1–I11）；2026-09-11 深度推理评审追加（R4：J1–J10，见「深度推理评审补记」） |
+| 修订 | 2026-09-11 评审修订（round 1 Issues 1–21；round 2 flatten 全路径 / glob Exclude / Kill-during-wait / TryGetVersionAsync / FormClosing / stdio 顺序）；2026-09-11 grill-with-docs 追加（R1：G1–G5；R2：H1–H3；R3：I1–I11）；2026-09-11 深度推理评审追加（R4：J1–J10，见「深度推理评审补记」）；2026-09-11 grill-with-docs R5 追加（L1–L5，见文末「grill-with-docs R5 评审补记」） |
 | 产品决策冻结 | grilling 2026-09-11（本文不重开已锁决策） |
 | 目标 CLI | `ofdpipe 0.1.0-beta.2`（x64 console，self-contained） |
 | 仓库现状 | 绿场：仅 `ofdpipe.exe` + `sample.ofd`，无 `.sln` / 无 C# 代码 |
@@ -109,7 +109,7 @@
 | K17 | 测试：`tests/OfdPipe.Core.Tests` 引用 **测试专用** `OfdPipe.Core` classlib（或 Link 同一批 `.cs`）。CI 不要求存在 `ofdpipe.exe`。Gui PostBuild 拷贝 CLI 必须 `Condition="Exists(...)"`。`sample.ofd` 仅手测 | 绿场无 CI；解析器/路径/取消调度仍可无二进制回归。 |
 | K18 | 重试：按钮「重试失败」把 `Failed` **和** `Cancelled` 置回 `Pending`，并 **清零结果字段**。进入 `Running` 时再清一次。已成功/跳过不动 | 否则网格会残留 162 警告和旧说明。 |
 | K19 | 始终向 CLI 传 **绝对路径**。Flatten 时 GUI 先 `Directory.CreateDirectory(outDir)`。开始按钮：Sidecar，或 Flatten 且目录框非空。`GetFullPath`/`CreateDirectory` 失败 → `MessageBox`，**不**启动 Session，**不**把各行标 Failed | 单文件模式 CLI 不会创建缺失父目录（已实测）。空目录框会让 `GetFullPath("")` 抛异常。 |
-| K20 | 取消删 PDF：启动前记录 `exists + LastWriteTimeUtc`；Kill 后若文件新出现或时间戳变了，则删该 `.pdf`。纯函数 `ShouldDeleteOutput` 供单测 | 避免留下半截 PDF；未改动的已有文件不删。 |
+| K20 | 取消删 PDF：启动前记录 `exists + LastWriteTimeUtc + FileLength`（J5）；Kill 后若文件新出现、时间戳变了或大小变了，则删该 `.pdf`。纯函数 `ShouldDeleteOutput` 供单测 | 避免留下半截 PDF；未改动的已有文件不删；FAT32 2s 时间戳精度靠大小兜底。 |
 | K21 | SDK-style `net48` csproj；**无条件** `PlatformTarget=x64` + `Prefer32Bit=false`。发布用 `dotnet build src/OfdPipe.Gui/OfdPipe.Gui.csproj -c Release`，zip `bin\Release\net48\`。**不要**依赖 `/p:Platform=x64`（SDK sln 常为 AnyCPU，会指错输出目录） | Prefer32Bit 陷阱真实；`PlatformTarget` 才是 x64 的来源。 |
 | K22 | zip 内容：`OfdPipe.Gui.exe`、`OfdPipe.Gui.exe.config`、`ofdpipe.exe`。`sample.ofd` 仅开发/手测。手测 `corflags` 或 `dumpbin /headers`：GUI 为 x64，非 32BITREQ | 锁定两文件 xcopy；`.config` 为 net48 sku 声明。 |
 | K23 | **V1 接受原地覆盖的数据丢失**：默认覆盖时 ofdpipe 直接截断目标 PDF；用户中途取消后 K20 会删掉已改写的文件，**原 PDF 内容无法恢复**。V1 不做 temp-then-replace。要保留已有 PDF 必须勾选「跳过已存在 PDF」 | temp 输出会让 `--skip-existing` 检查临时路径而非最终路径，改变产品语义。 |
@@ -291,7 +291,7 @@ sequenceDiagram
       S->>S: 清零结果字段，Status=Running
       S->>UI: progress.Report(job)
       S->>R: await ConvertAsync(...) → FileConversionResult<br/>Runner 不修改 ConversionJob
-      R->>R: OutputSnapshot(exists, LastWriteTimeUtc)
+      R->>R: OutputSnapshot(exists, LastWriteTimeUtc, FileLength)
       R->>T: 分配 %TEMP%\OfdPipeGui\report-guid.json
       R->>C: 1. Process.Start（CreateNoWindow + Redirect）
       Note over C: --quiet --report temp.json<br/>[--skip-existing] in out
@@ -362,6 +362,14 @@ stateDiagram-v2
 
 注意：`--skip-existing` 的 JSON 里 **`ok` 为 `true`**。必须先看 `exit_class`，否则会误标成功。
 
+**标量列写入（grilling R5，L2）。** 网格 `null` 显示空白、不显示 0。skipped JSON 却显式带 `total_pages: 0` / `elapsed_ms: 0`——J6 的 `int?` 只解决「字段缺失」，不解决「JSON 写了 0」。Session 在 `JobStatusMapper.Map` 之后按**映射后的状态**写列，而不是按 JSON 原样拷贝：
+
+| 字段 | `Succeeded` / `SucceededWithWarnings` | `Skipped` / `Failed` / `Cancelled` |
+|------|--------------------------------------|-------------------------------------|
+| `PageCount` | JSON `total_pages`（仍为 null 则空白） | 保持 `null`（空白） |
+| `ElapsedMs` | JSON `elapsed_ms`（仍为 null 则空白） | 保持 `null`（空白） |
+| `WarningCount` | JSON `warning_count`（无则 0） | JSON `warning_count`（无则 0） |
+
 `sample.ofd` 期望：`SucceededWithWarnings`，页数 1，警告 162，三种字体均 `missing=false` / `source=System`。
 
 **取消调度（Session，可用假 `IOfdPipeRunner` 单测）：**
@@ -369,7 +377,8 @@ stateDiagram-v2
 - 只遍历开始时快照的 Pending 作业（或循环中每次取下一个仍为 Pending 的作业）。
 - 若在 `ConvertAsync` **之前** `ct` 已取消：`break`。当前作业保持 `Pending`，后面的也保持 `Pending`。
 - 若 runner 返回 `Killed=true`：当前 → `Cancelled`，然后 `break`（后面保持 Pending）。
-- 假 runner 单测：4 个作业，job 2 阻塞直到 cancel → `Succeeded, Cancelled, Pending, Pending`。
+- **`ConvertAsync` 不得向外抛**（grilling R5，L4）：启动失败进 `StartException`，其它进 `ParseError` / stderr 字段。Session 每行 `try/finally`：若离开时 `Status` 仍为 `Running` → `Failed`，`Message`/`ErrorText` = 异常原文（不翻译），然后**继续**后续 Pending（与「行级 Win32 启动失败：该行 Failed，循环继续」一致）。禁止留下无法重试、无法移除的假「转换中」。
+- 假 runner 单测：4 个作业，job 2 阻塞直到 cancel → `Succeeded, Cancelled, Pending, Pending`；另测 job 2 抛异常 → `Succeeded, Failed, Succeeded, Succeeded`（后续不 break）。
 - 真 runner 契约：token 必须在 `WaitForExit` **期间**被观察（`Register(TryKill)`）。把 Kill 写在 wait 返回之后等于取消按钮无效。
 
 ### 进程启动契约
@@ -577,7 +586,13 @@ PR1 单测必须用 **完整路径** 断言（不要只比 `"foo.pdf"` 字符串
 4. 快照本轮要跑的作业 Id 列表（当时 `Pending` 的 Id），供 ProgressBar 使用。
 5. `await session.RunAsync(...)`。
 
-点取消：`cts.Cancel()`。已在步骤 3 注册的 `TryKill` 会打断当前 `WaitForExit`（仅当进程仍活着才 Kill → `Killed=true`）。K20 清理。后续 Pending 不改状态。
+点取消（grilling R5，L1）：先弹与 FormClosing **同等风险文案**的确认框（动词改为「取消」而非「退出」）：
+
+```text
+正在转换。取消将中止当前文件。若正在覆盖已有 PDF，原文件可能已损坏且无法恢复。确定取消？
+```
+
+选「否」→ 不 `Cancel`，本轮继续。选「是」→ `cts.Cancel()`。已在步骤 3 注册的 `TryKill` 会打断当前 `WaitForExit`（仅当进程仍活着才 Kill → `Killed=true`）。K20 清理。后续 Pending 不改状态。取消确认**不**禁用整个窗体（与 FormClosing 不同：取消后用户还要看网格）。
 
 不删除源 OFD。不删除 flatten 目标目录本身。
 
@@ -602,7 +617,7 @@ PR1 单测必须用 **完整路径** 断言（不要只比 `"foo.pdf"` 字符串
 
 ```csharp
 bool _forceClose;
-bool _closing; // Session 写 job / progress.Report 见到则 no-op
+bool _closing; // handler 自守卫（I2）；job 写入本身安全，见下第 4 条
 
 async void OnFormClosing(object sender, FormClosingEventArgs e)
 {
@@ -620,7 +635,7 @@ async void OnFormClosing(object sender, FormClosingEventArgs e)
     _closing = true;          // handler 自守卫（I2）
     _cts.Cancel();            // Register(TryKill) 打断当前 WaitForExit（Kill 3s 封顶，I1 终结）
     while (_session.IsRunning)
-        await Task.Yield();   // 等到 Session.finally 把 IsRunning=false；不再另加 5s 墙钟
+        await Task.Delay(50); // J3：禁止 Task.Yield()（会把单核打满 100%）
     _forceClose = true;
     Close();                  // 此时 IsRunning 已是 false
 }
@@ -668,7 +683,7 @@ public sealed class FontRecord
 1. **错误**：`error` / stderr，等宽、只读、可全选。右键或按钮「复制」。
 2. **警告摘要**：先按 `kind` 合计一行（`MissingResource　162`）；再列出 `(kind, message)` 及次数。不把 162 行铺进 UI。
 3. **字体**：`name` / `source` / `missing` / `hit_count`。
-4. **多选（I8）**：详情面板取 `SelectedRows[0]` 首行（DataGridView 默认 `MultiSelect=true`）。
+4. **多选（J7 取代 I8）**：`SelectionMode = FullRowSelect`、`ReadOnly = true`、`AllowUserToDeleteRows = false`。详情面板取 `CurrentRow?.DataBoundItem`（无当前行则清空详情）。**不要**直接访问 `SelectedRows[0]`（点单元格时可能为空并抛越界）。
 
 网格「警告」列只显示整数 `WarningCount`。「说明」列：失败用错误第一行；成功(警告)用 `kind ×count` 以分号拼接。
 
@@ -680,7 +695,17 @@ Process.Start(new ProcessStartInfo(outputPath) { UseShellExecute = true });
 
 `Skipped` 且文件存在时 **允许** 同样打开（PDF 是用户已有文件）。`Failed` / `Pending` / `Running` / `Cancelled` 不打开。`Process.Start` 异常（无 PDF 关联程序）用 `MessageBox` 显示异常消息。仅打开扩展名为 `.pdf` 的规划路径。
 
-右键菜单（PR3，I5）：打开 PDF、打开所在文件夹（`explorer.exe /select,"path"`）、**重新转换**（仅终态行 `Succeeded` / `SucceededWithWarnings` / `Skipped` 可用）、复制错误、复制源路径。
+右键菜单（PR3，I5 / L3）：
+
+| 项 | 使能 | 行为 |
+|----|------|------|
+| 打开 PDF | 同双击：`Succeeded` / `SucceededWithWarnings` / `Skipped` 且 `File.Exists(OutputPath)` 且扩展名为 `.pdf` | `Process.Start` + `UseShellExecute=true` |
+| 打开所在文件夹 | `OutputPath` 非空且其**父目录**存在 | `explorer.exe /select,"{OutputPath}"`（规划的输出 PDF，不是源 OFD）。文件本身可不存在：Windows 仍打开父目录并尝试选中 |
+| 重新转换 | 终态行 `Succeeded` / `SucceededWithWarnings` / `Skipped` | 置回 `Pending` + `ClearResultFields()` |
+| 复制错误 | `ErrorText` 非空 | 剪贴板 |
+| 复制源路径 | 始终 | 剪贴板 `SourcePath` |
+
+父目录不存在 → `MessageBox` 显示异常/说明，不静默。`Process.Start` / `explorer` 异常同样 `MessageBox`。
 
 ### 启动序列
 
@@ -692,7 +717,8 @@ flowchart TD
   B -->|是| E[EnableVisualStyles + Application.Run MainForm]
   E --> F["Shown: 启动 TryGetVersionAsync（不 Wait）"]
   F --> I[用户立即可以操作；窗体不冻]
-  F -->|Task 成功完成| G[状态栏 = stdout Trim]
+  F -->|Trim 后等于 ofdpipe {ExpectedCliVersion}| G[状态栏 = stdout Trim]
+  F -->|有输出但不匹配| Gw[状态栏软警告：版本不符]
   F -->|失败 / 超时 / 空串| H[状态栏: ofdpipe（版本未知）]
 ```
 
@@ -705,6 +731,8 @@ Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ofdpipe.exe")
 与 `Application.ExecutablePath` 同目录等价（不含二次托管）。**不**搜索 PATH、不读注册表、不提供浏览按钮。
 
 `-V` 实测写到 **stdout**（`ofdpipe 0.1.0-beta.2\n`），stderr 为空。实现为 `OfdPipeProcessRunner.TryGetVersionAsync`（PR1，与 `ConvertAsync` 相同的 1–6 步 + 3s 超时 `TryKill`）。PR3 `Shown` **启动**该 Task，在 **continuation** 里写状态栏；**禁止**在 UI 线程 `Wait`/`Result`/`GetAwaiter().GetResult()`。失败/超时/空串永不阻止启动。
+
+**版本对等判定（grilling R5，L5；落实 G3/I7）**：`stdout.Trim()` 必须**区分大小写地等于** `ofdpipe {ExpectedCliVersion}`（当前即 `ofdpipe 0.1.0-beta.2`）。三态：相等 → 状态栏显示该 Trim 文本；有输出但不匹配 → 软警告（区别于「版本未知」），**永不**弹模态/阻止启动；失败/超时/空串 → 「ofdpipe（版本未知）」。不要用 `Contains`（避免把 `0.1.0-beta.20` 当成匹配）。
 
 V1 **不做** 自定义 .NET 4.8 检测；缺失时由 OS 显示「需要安装 .NET Framework」类对话框即可。
 
@@ -742,7 +770,7 @@ async void OnStartClick(...)
 6. `ConversionJob` 实现 `INotifyPropertyChanged`（`System.dll`）。每个会被网格/详情读到的 set 都 raise。构造函数：`ConversionJob(Guid id, string sourceFullPath)`，`Status=Pending`。
 7. `FormClosing` 为 `async void`，见运行控制；等到 `!IsRunning` 才 `Close()`。
 
-行级 Win32 启动失败：该行 `Failed`，**循环继续**下一 Pending。只有 Start 处理器的未捕获异常才弹框中止本轮。
+行级 Win32 启动失败：该行 `Failed`，**循环继续**下一 Pending。`ConvertAsync` **不得向外抛**（L4）；若仍抛，Session `finally` 把仍为 `Running` 的行标 `Failed` 后继续。只有 Start 处理器的未捕获异常才弹框中止本轮。
 
 ### 编码与长路径
 
@@ -888,6 +916,7 @@ namespace OfdPipe.Core
     {
         public bool Existed { get; set; }
         public DateTime? LastWriteTimeUtc { get; set; }
+        public long? FileLength { get; set; }           // J5：FAT32 2s 精度兜底
     }
 
     public sealed class FileConversionResult
@@ -905,6 +934,7 @@ namespace OfdPipe.Core
 
     public interface IOfdPipeRunner
     {
+        // 不得向外抛：启动失败进 StartException，其它进 ParseError / stderr 字段（L4）。
         Task<FileConversionResult> ConvertAsync(
             string exePath,
             string inputPath,
@@ -923,6 +953,7 @@ namespace OfdPipe.Core
 
         // 只处理 Status==Pending 的作业，串行。
         // 禁止 ConfigureAwait(false)。progress 在 UI 线程构造。
+        // ConvertAsync 不抛；每行 finally 若仍 Running → Failed，然后继续后续 Pending（L4）。
         public Task RunAsync(
             IList<ConversionJob> jobs,
             ConversionOptions options,
@@ -941,7 +972,8 @@ namespace OfdPipe.Core
         public static bool ShouldDeleteOutput(
             OutputSnapshot before,
             bool existsAfter,
-            DateTime? lastWriteTimeUtcAfter);
+            DateTime? lastWriteTimeUtcAfter,
+            long? lengthAfter);
     }
 
     public static class OfdPipeLocator
@@ -1097,10 +1129,10 @@ public sealed class ReportItem
     [DataMember(Name = "output", IsRequired = false)] public string Output { get; set; } // 可 null
     [DataMember(Name = "ok", IsRequired = false)] public bool Ok { get; set; }
     [DataMember(Name = "exit_class", IsRequired = false)] public string ExitClass { get; set; }
-    [DataMember(Name = "total_pages", IsRequired = false)] public int TotalPages { get; set; }
-    [DataMember(Name = "elapsed_ms", IsRequired = false)] public int ElapsedMs { get; set; }
-    [DataMember(Name = "skipped_texts", IsRequired = false)] public int SkippedTexts { get; set; }
-    [DataMember(Name = "warning_count", IsRequired = false)] public int WarningCount { get; set; }
+    [DataMember(Name = "total_pages", IsRequired = false)] public int? TotalPages { get; set; }
+    [DataMember(Name = "elapsed_ms", IsRequired = false)] public int? ElapsedMs { get; set; }
+    [DataMember(Name = "skipped_texts", IsRequired = false)] public int? SkippedTexts { get; set; }
+    [DataMember(Name = "warning_count", IsRequired = false)] public int? WarningCount { get; set; }
     [DataMember(Name = "warnings", IsRequired = false)] public List<ReportWarning> Warnings { get; set; }
     [DataMember(Name = "fonts", IsRequired = false)] public List<ReportFont> Fonts { get; set; }
     [DataMember(Name = "error", IsRequired = false)] public string Error { get; set; }
@@ -1257,7 +1289,9 @@ V1 只在 PR3 合并后打 zip，不要在 PR2 切片结束时当正式版发出
 | `Process.Kill` 留下截断 PDF | 高 | K20 `ShouldDeleteOutput`；单测纯函数 |
 | **默认覆盖 + 取消毁掉用户原有 PDF** | 高 | **V1 已接受（K23）**。取消确认框点明。要保原件必须勾选跳过。不做 temp-then-replace |
 | zip 给同事时漏 `ofdpipe.exe` | 高 | 启动缺失即退出，文案明确「须同目录」 |
-| 关窗留下孤儿 ofdpipe / 在 IsRunning 时 Dispose | 高 | FormClosing 等到 `!IsRunning` 才 Close；`_closing` no-op 写入 |
+| 关窗留下孤儿 ofdpipe / 在 IsRunning 时 Dispose | 高 | FormClosing 等到 `!IsRunning` 才 Close；`_closing` 为 handler 自守卫（I2） |
+| Session 异常后行停在 `Running` | 高 | L4：`ConvertAsync` 不抛；每行 finally 仍 `Running` → `Failed`，继续后续 |
+| 取消按钮无确认、K23 静默丢 PDF | 高 | L1：与 FormClosing 同等确认文案 |
 | Flatten 重试把已成功的 `foo.pdf` 分给另一 Pending | 高 | K11：`used` **只含完整路径**；PR1 单测断言 `GetFullPath` |
 | Gui glob 编进 Core `obj\AssemblyInfo.cs`（CS0579） | 高 | Compile `Exclude` `obj\**` 与 `bin\**`；PR2 sln 先编 Core 再编 Gui |
 | 取消按钮排在 `WaitForExit` 之后变成空操作 | 高 | 步骤 3 在 wait 前 `Register(TryKill)`；`Killed` 仅当真 Kill |
@@ -1282,9 +1316,9 @@ V1 只在 PR3 合并后打 zip，不要在 PR2 切片结束时当正式版发出
 
 ## 待决问题
 
-None — all product decisions locked in grilling (2026-09-11).
+None — all product decisions locked in grilling (2026-09-11)，含 R5（L1–L5）。
 
-工程缺口（JSON 缺失、Kill 残片 PDF、flatten 重名与重试、stderr 编码、两文件 xcopy、覆盖取消丢数据、UI 线程、FormClosing）已在 **Key Decisions** 给出默认值与理由。
+工程缺口（JSON 缺失、Kill 残片 PDF、flatten 重名与重试、stderr 编码、两文件 xcopy、覆盖取消丢数据、UI 线程、FormClosing、取消确认、假 Running、版本精确匹配、跳过行 0 值误显）已在 **Key Decisions** 与文末 R1–R5 补记给出默认值与理由。
 
 ---
 
@@ -1315,9 +1349,9 @@ None — all product decisions locked in grilling (2026-09-11).
   - `ReportParser`：success+warnings / skipped / error+null output / 省略 `warnings`。
   - `OutputPathResolver` 单测：sidecar；flatten 三文件同 stem。**非 Pending 种子（完整路径）**：`outDir` 绝对路径下第一条 `Succeeded` 且 `OutputPath=GetFullPath(outDir+"\\foo.pdf")`，后两条 Pending → `GetFullPath(outDir+"\\b_foo.pdf")` / `GetFullPath(outDir+"\\b_foo_2.pdf")`，不得再得到 `foo.pdf` 全路径。
   - `ProcessArgumentBuilder` 单测：空格路径、`合同.ofd`、flag 顺序。注明「仅文件路径，非通用 argv」。
-  - `OutputCleanup.ShouldDeleteOutput` 单测（未存在→存在删；时间戳变了删；未变不删）。
+  - `OutputCleanup.ShouldDeleteOutput` 单测（未存在→存在删；时间戳变了删；大小变了删；时间戳与大小均未变不删）。
   - `OfdPipeProcessRunner`：编号步骤 1–6（Start → CopyToAsync ×2 → Register TryKill → WaitForExit → await copies → UTF-8）；`TryGetVersionAsync`（同序，3s+TryKill）。可用薄包装以便将来手测真 CLI。**测试不启动真 `ofdpipe.exe`**。注明：token 必须在 wait **期间**被观察。
-  - `ConversionSession` + 假 `IOfdPipeRunner`：取消 job2/4 → `Succeeded, Cancelled, Pending, Pending`；`IsRunning` 在 finally 复位。
+  - `ConversionSession` + 假 `IOfdPipeRunner`：取消 job2/4 → `Succeeded, Cancelled, Pending, Pending`；job 2 抛异常 → 该行 `Failed`、后续继续（L4）；`IsRunning` 在 finally 复位。禁止离开时行仍为 `Running`。
   - `JobStatusMapper`：skipped 先于 ok；无 JSON → Failed；`Killed` → Cancelled。
 
 ### PR2 — GUI 外壳：列表、启动检查、开始/取消、结果绑定
@@ -1334,7 +1368,7 @@ None — all product decisions locked in grilling (2026-09-11).
   - `Progress<T>` 在 UI 构造；`await RunAsync` 无 `ConfigureAwait(false)`；Start `try/catch` MessageBox。
   - 串行转换 + 取消在 wait 期间 `Register(TryKill)`；状态机含 `SucceededWithWarnings`（用 `sample.ofd` 手测）。
   - ProgressBar 用本轮 Id 快照；页脚全表 LINQ。
-  - `FormClosing`：`async void` + `_forceClose`；等到 `!IsRunning` 才 Close；`_closing` 使 job 写入 no-op。
+  - `FormClosing`：`async void` + `_forceClose`；等到 `!IsRunning` 才 Close（`await Task.Delay(50)`，禁止 `Task.Yield()`）；`_closing` 为 handler 自守卫（I2），Session 写入无需 no-op。取消按钮与关窗同等确认（L1）。
   - 手检：先 `dotnet build` Core，再 `dotnet build OfdPipe.Gui.sln -c Release`，确认无 CS0579，zip 仍无 `OfdPipe.Core.dll`。
   - **不做** `-V` 状态栏。flatten/skip/详情/拖放/重试留给 PR3。
 
@@ -1352,15 +1386,15 @@ None — all product decisions locked in grilling (2026-09-11).
   - 详情面板：错误原文、kind 合计、message 去重、字体表；复制到剪贴板。
   - 「重试失败」+ `ClearResultFields`。
   - 拖放文件/文件夹（非递归）；添加文件夹按钮。
-  - 双击打开 PDF；行右键菜单：打开 PDF / 打开所在文件夹 / **重新转换**（终态行，I5）/ 复制错误 / 复制源路径。
-  - `Shown` 启动 `TryGetVersionAsync`（不 Wait），continuation 写状态栏。
+  - 双击打开 PDF；行右键菜单：打开 PDF / 打开所在文件夹（输出 PDF 规划路径，L3）/ **重新转换**（终态行，I5）/ 复制错误 / 复制源路径。
+  - `Shown` 启动 `TryGetVersionAsync`（不 Wait），continuation 按 L5 精确匹配写状态栏三态。
   - 手测清单：
     - `sample.ofd` → 成功(警告)/162/三字体/三组警告 106+54+2
-    - 损坏文件 → 失败且说明为 JSON `error`
-    - 缺文件 → 失败且 stderr（UTF-8 中文 OS 句）
-    - 已存在 PDF + 勾选跳过 → 跳过
-    - 取消中途（无原 PDF）→ 当前已取消、其余待处理、无半截 PDF
-    - **已存在 PDF + 未勾选跳过 + 取消** → 原 PDF 被毁掉（K23 接受；确认框出现）
+    - 损坏文件 → 失败且说明为 JSON `error`；页数/耗时空白（L2）
+    - 缺文件 → 失败且 stderr（UTF-8 中文 OS 句）；页数/耗时空白
+    - 已存在 PDF + 勾选跳过 → 跳过；页数/耗时空白（不要显示 0）
+    - 取消中途（无原 PDF）→ 确认框 → 当前已取消、其余待处理、无半截 PDF
+    - **已存在 PDF + 未勾选跳过 + 取消** → 确认框（L1）→ 原 PDF 被毁掉（K23 接受）
     - flatten 三同 stem，先成功第一条再重试后两条 → 不得覆盖 `foo.pdf`
     - `corflags` GUI 为 x64
     - zip 内无 `OfdPipe.Core.dll`
@@ -1390,8 +1424,8 @@ None — all product decisions locked in grilling (2026-09-11).
 | # | 裁决 | 生效处 |
 |---|------|--------|
 | G1 | `RunAsync` 入口防重入：`IsRunning` 已 true 则直接返回（不启动第二会话）；Start 处理器**第一行**同步禁用「开始」（及相关控件），不等 `IsRunning` 生效。消除「开始」双击竞态 | §运行控制、§线程模型；ADR-0005 |
-| G2 | FormClosing 选「是」后**先** `this.Enabled=false`（等待期禁整个 UI，防关闭风暴里重入点击），再 `while(_session.IsRunning) await Task.Yield()` | §运行控制 FormClosing；ADR-0005 |
-| G3 | `-V` 结果与预期 `0.1.0-beta.2` **不匹配** → 状态栏**软警告**（区别于普通「版本未知」），**永不**弹模态/阻止启动。防同事拷错 `ofdpipe.exe` 后解析失败显得含糊 | §启动序列；ADR-0001 |
+| G2 | FormClosing 选「是」后**先** `this.Enabled=false`（等待期禁整个 UI，防关闭风暴里重入点击），再 `while(_session.IsRunning) await Task.Delay(50)`（J3 取代原稿 `Task.Yield()`） | §运行控制 FormClosing；ADR-0005 |
+| G3 | `-V` 结果与预期 `0.1.0-beta.2` **不匹配** → 状态栏**软警告**（区别于普通「版本未知」），**永不**弹模态/阻止启动。防同事拷错 `ofdpipe.exe` 后解析失败显得含糊。比较规则见 L5 | §启动序列；ADR-0001 |
 | G4 | (a) Flatten 目录里与本列表无关的旧 `foo.pdf`，未勾跳过 → 原地覆盖，**维持产品默认**，不加提示/不改名/不把磁盘扫描扩到列表外；(b) 「重试失败」置回 `Pending` 后**不自动开跑**——用户必须再点「开始」，保持显式启动 | §输出路径策略、§运行控制；ADR-0004 / ADR-0003 |
 | ~~G5~~ | 性能（进程启动/杀软开销，100 文件并非 30s 量级）——提出后**用户裁定不采纳**，不作为设计约束。结构不变 | — |
 
@@ -1425,7 +1459,7 @@ stateDiagram-v2
 | I5 | 「重新转换」UI 入口 = 行右键菜单（仅终态行 `Succeeded`/`SucceededWithWarnings`/`Skipped` 可用）；双击保留「打开 PDF」；「重试失败」按钮不变（仅 `Failed`/`Cancelled`） | §详情面板（右键菜单）、PR3；ADR-0003 |
 | I6 | （复核无缺口）H3 重新转换 + flatten 命名稳定：列表顺序不变、贪心分配确定性 ⇒ 重新转换的行再分配得同名；只有「删行再加」才会换位改名（K11「列表顺序=添加顺序」已接受） | ADR-0003（注） |
 | I7 | G3 预期版本 `0.1.0-beta.2` 设为命名常量（`ExpectedCliVersion`）；CLI 升级按整文件夹替换，常量随发布更新 | ADR-0001（注） |
-| I8 | 详情面板取 `SelectedRows[0]`（DataGridView 默认 `MultiSelect=true`） | §详情面板与警告去重 |
+| I8 | 详情面板取首行（原稿 `SelectedRows[0]`）。**已被 J7 取代**：`FullRowSelect` + `CurrentRow?.DataBoundItem` | §详情面板与警告去重 |
 | I9 | `killed` 标志由取消回调线程写、等待循环线程读 → 必须跨线程可见（Interlocked/volatile 语义），禁用裸 bool | §进程启动契约；ADR-0002 |
 | I10 | 不变式措辞修正：「至多一个 ofdpipe 进程」→「至多一个 ofdpipe **转换**进程」；`-V` 探测为 best-effort 旁路进程（3s 内自杀、无写盘），不计入串行约束 | glossary 不变式 |
 | I11 | 「添加文件夹」0 命中 → 状态栏提示「该文件夹中没有 .ofd 文件」，不弹模态 | §添加/去重/文件夹 |
@@ -1436,7 +1470,7 @@ stateDiagram-v2
 
 1. Start handler 首行同步禁「开始」；`RunAsync` 入口防重入（G1）。
 2. FormClosing「是」路径先 `this.Enabled=false`（G2）。
-3. `TryGetVersionAsync` continuation 三态：stdout 匹配预期 → 显示版本；不匹配 → 软警告；失败/超时/空串 → 「版本未知」（G3）。
+3. `TryGetVersionAsync` continuation 三态：`Trim()` 后等于 `ofdpipe {ExpectedCliVersion}` → 显示版本；有输出但不匹配 → 软警告；失败/超时/空串 → 「版本未知」（G3 / L5）。
 4. Flatten 维持「列表内消歧 + 磁盘同名覆盖/跳过」；重试不自动开跑（G4）。
 5. `Program.Main` 命名 Mutex 单实例（H1）。
 6. 运行期 drop guard（H2）。
@@ -1446,14 +1480,14 @@ stateDiagram-v2
 10. `OnFormClosing` `_closing` 重入守卫：等待期第二次关闭直接 `e.Cancel=true`（I4）。
 11. 每次「开始」新建 CTS，本轮结束 dispose（I3）。
 12. `OnJobUpdated` / 版本探测 continuation `if (_closing || IsDisposed) return` 自守卫（I2）。
-13. 行右键菜单：打开 PDF / 打开所在文件夹 / **重新转换**（终态行）/ 复制错误 / 复制源路径（I5）；详情面板 `SelectedRows[0]`（I8）。
+13. 行右键菜单：打开 PDF / 打开所在文件夹（输出 PDF 规划路径，L3）/ **重新转换**（终态行）/ 复制错误 / 复制源路径（I5）；详情面板 `CurrentRow?.DataBoundItem`（J7 取代 I8）。
 14. 「添加文件夹」0 命中 → 状态栏提示（I11）；预期版本命名常量 `ExpectedCliVersion`（I7）。
 
 ---
 
 ## 深度推理评审补记（2026-09-11）
 
-本节记录 2026-09-11 深度推理评审（R4）对本文及实现细节的系统性补全。重点解决并发变量可见性、WinForms 底层异常模型、生命周期死锁、文件系统时间戳精度边界与 DTO 精度丢失。冲突时以本节为准。
+本节记录 2026-09-11 深度推理评审（R4）对本文及实现细节的系统性补全。重点解决并发变量可见性、WinForms 底层异常模型、生命周期死锁、文件系统时间戳精度边界与 DTO 精度丢失。与 R1–R3 冲突时以本节为准；L1–L5 与正文漂移对齐见文末 R5。
 
 ### R4 裁决（J1–J10）
 
@@ -1656,3 +1690,79 @@ private static IEnumerable<string> EnumerateCandidates(string stem, string paren
 22. Flatten 消歧候选流必须为基于 `yield return` 的无界生成器（J8）。
 23. `ClearResultFields` 批量触发时挂起 `RaiseListChangedEvents` 或单次触发 `string.Empty`（J9）。
 24. `Program.Main` 必须以类级静态字段 `private static Mutex _appMutex;` 持有单实例锁（J10）。
+
+---
+
+## grill-with-docs R5 评审补记（2026-09-11）
+
+本节是对已锁设计（K1–K23 + R1–R4）的再 grill。**不重开**产品决策。用户已确认 L1–L5 全部按推荐采纳。冲突时以本节为准（L1–L5 与「正文漂移对齐」）；R4 仍约束 J1–J10。
+
+与 `docs/adr/`、`docs/glossary.md` 同步。
+
+### 总评
+
+架构与切片仍然对：WinForms net48 x64 作业列表 + 进程监督器；一文件一进程、并发 1；`--report` JSON 为真相；两文件 xcopy。R1–R4 已经把取消 Kill、flatten 全路径、STA 绑定、FAT32 快照、DTO 可空、单实例 Mutex 钉死，**不能按「再开一轮产品讨论」来读本文**。
+
+本轮要补的不是方向，而是两件实现会踩到的事：
+
+1. **正文与后补记漂移**：实现若抄 §运行控制 的 `Task.Yield()`、API 区无 `FileLength` 的 `OutputSnapshot`、`ReportItem` 的 `int` 默认 0、详情 `SelectedRows[0]`，会直接违反已锁的 J3/J5/J6/J7。这些已在本轮改回正文，产品语义不变。
+2. **五条仍会改变 V1 行为的缺口**（L1–L5）：取消按钮确认、跳过/失败行的 0 值、右键「打开所在文件夹」的路径、Runner 抛错留下假 `Running`、版本软警告的比较规则。
+
+frontier 在 L1–L5 拍板后为空。未获明确「开始实现」指令前不写代码。
+
+### 实证复核（本轮）
+
+| 声明 | 复核结果 |
+|------|----------|
+| `-V` → stdout | `ofdpipe 0.1.0-beta.2`，exit 0 ✓（L5 比较串以此为准） |
+| `--help` 与 V1 调用面 | 单文件 `<INPUT> [OUTPUT]`；`--quiet` / `--report` / `--skip-existing` 均在；V1 不暴露的 `--pages`/`--strict`/`--recursive` 等仍在 CLI 上，GUI 不传 ✓ |
+| quiet 转换 cwd 副作用 | 仅规划的 PDF + `--report` 文件；无额外 sidecar 日志 ✓ |
+
+### 正文漂移对齐（事实，已改正文）
+
+R4 写「冲突时以本节为准」，但可复制的代码/API 片段留在更前的章节。本轮已把正文改成与 R4 一致：
+
+| 漂移 | 正文现态 |
+|------|----------|
+| FormClosing `await Task.Yield()` vs J3 `Task.Delay(50)` | §运行控制抄码改为 `Delay(50)`；G2 表同步 |
+| API `OutputSnapshot` 缺 `FileLength`；`ShouldDeleteOutput` 无 `lengthAfter` | API 与 K20 补上；与 J5 一致 |
+| 数据模型 `ReportItem` 标量 `int` vs J6 `int?` | 数据模型改为 `int?` |
+| I8 `SelectedRows[0]` vs J7 `CurrentRow` | 详情与约束清单 13 改为 `CurrentRow?.DataBoundItem`；I8 标注已被 J7 取代 |
+| PR2「`_closing` 使 job 写入 no-op」vs I2 | PR2 改为 handler 自守卫 |
+| 时序图 `OutputSnapshot` 未列 `FileLength` | 已补 |
+
+### R5 裁决（L1–L5；用户 2026-09-11 全部按推荐采纳）
+
+编号用 L，避免与 Key Decisions 的 K1–K23 撞号。
+
+| # | 裁决 | 理由 | 生效处 |
+|---|------|------|--------|
+| L1 | 工具栏「取消」先弹确认框，文案与 FormClosing **同等点名覆盖损坏**，动词为「确定取消？」。否 → 不 `cts.Cancel()`。是 → `cts.Cancel()`。确认时**不**禁用整个窗体 | K20/K23 下取消正在覆盖的作业会删已改写 PDF 且不可恢复。关窗有确认、工具栏没有，是静默丢数据。始终确认比「仅当启动前 PDF 已存在才确认」简单，也不在 Cancel 路径再读磁盘 | §运行控制；ADR-0005；PR2 |
+| L2 | 仅 `Succeeded` / `SucceededWithWarnings` 写入 `PageCount` / `ElapsedMs`。`Skipped` / `Failed` / `Cancelled` 保持 `null`（网格空白）。`WarningCount` 仍按 JSON（无则 0） | 网格规则是 null 显示空白、不显示 0。skipped JSON 显式 `total_pages: 0`；J6 的 `int?` 只覆盖「字段缺失」。跳过/失败「尚未转换」与「页数 0」不是一回事 | §作业状态机 标量列写入；ADR-0003；PR1/PR3 手测 |
+| L3 | 右键「打开所在文件夹」= 规划的 **输出 PDF** 路径（与「打开 PDF」同一文件）。`explorer.exe /select,"{OutputPath}"`。文件可不存在（Windows 仍打开父目录）；父目录不存在 → MessageBox。不拆「打开源所在文件夹」 | 菜单与「打开 PDF」一组。V1 不增加第二项 | §详情面板 右键菜单；glossary |
+| L4 | `ConvertAsync` **不得向外抛**（启动失败进 `StartException`，其它进 `ParseError`/stderr）。Session 每行 `try/finally`：离开时若仍 `Running` → `Failed` + 异常原文，然后**继续**后续 Pending。假 runner 单测：job 2 抛 → `Succeeded, Failed, Succeeded, Succeeded` | 行级 Win32 失败已是 Failed+继续。「重试失败」不收 `Running`，`Running` 行不能移除。`IsRunning=false` 后若行停在转换中，该行永久卡死 | §取消调度；`IOfdPipeRunner` / `ConversionSession` 注释；ADR-0002；PR1 |
+| L5 | 版本对等：`stdout.Trim()` **区分大小写地等于** `ofdpipe {ExpectedCliVersion}`。相等 → 显示 Trim 文本；有输出但不匹配 → 软警告；失败/超时/空串 → 「版本未知」。不用 `Contains` | 与当前 CLI 输出逐字对齐；`Contains("0.1.0-beta.2")` 会误吃 `0.1.0-beta.20`。多一个字符或换版本都走软警告，不阻止启动 | §启动序列；ADR-0001；G3 |
+
+### 本轮明确不重开
+
+下列在 R5 中看过、不写入新 ADR（要么已锁，要么不够三条 ADR 门槛）：
+
+- 技术栈、两文件 xcopy、一文件一进程、JSON 为真相、flatten 列表内消歧、K23 覆盖丢数据、无 AppData、无目录模式、无 `--strict`
+- 开始时已有目标 PDF、未勾跳过 → **不加**第二次确认（G4/K23）
+- `-V` 仍在 `Shown` 异步启动，Exists 检查不升级为 PE 校验
+- 测试框架、Mutex 具体名字、图标/关于框：实现时按工程缺省，不升格为产品决策
+- 「打开所在文件夹」不做成两个菜单项（已由 L3 否决 C）
+
+### 实现约束清单（25–31）
+
+25. 「取消」与 FormClosing 同等风险确认；否不 `Cancel`；确认时不 `this.Enabled=false`（L1）。
+26. `PageCount`/`ElapsedMs` 仅成功两态从 JSON 写入；跳过/失败/取消保持 null（L2）。PR3 手测：跳过行页数、耗时为空白而非 `0` / `0 ms`。
+27. 「打开所在文件夹」对 `OutputPath` 做 `/select`；父目录不存在才 MessageBox（L3）。
+28. `ConvertAsync` 方法体内吞异常进 `FileConversionResult`；Session 每行 finally 禁止 `Status==Running` 离开；抛错不 `break` 整轮（L4）。
+29. 版本比较：`string.Equals(stdout.Trim(), "ofdpipe " + ExpectedCliVersion, StringComparison.Ordinal)`（L5）。
+30. 抄码以 §运行控制 / §API / 本节为准，不要抄 R4 之前的 `Task.Yield()` / 无 `FileLength` 的 `ShouldDeleteOutput` / `SelectedRows[0]`。
+31. PR1 增加：假 runner 抛异常 → 该行 Failed、后续继续；`ShouldDeleteOutput` 覆盖「仅大小变了」。
+
+### 与 PR Plan
+
+仍是 PR1 → PR2 → PR3，不增 PR。L4/L2 的单测进 PR1；L1 的取消确认进 PR2；L3/L5 与跳过行空白手测进 PR3。
