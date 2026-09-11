@@ -18,9 +18,10 @@
 - **FormClosing（PR2 必做）**：`async void OnFormClosing` + `_forceClose` 守卫。
   1. `!IsRunning` → 允许关闭。
   2. 运行中选「否」→ `e.Cancel=true`。
-  3. 选「是」→ `_closing=true` → `_cts.Cancel()` → 先禁用整个 UI（`this.Enabled=false`，等待期间禁止再点任何控件，防关闭风暴里重入点击）→ `while(_session.IsRunning) await Task.Yield()` → `_forceClose=true` → `Close()`。不另设 5s 墙钟（Kill 已有 3s 封顶；卡死活进程为已接受风险，但**不得**在 Session 还在写 job 时 Dispose 窗体）。
-  4. `_closing==true` 时 Session 的 job 赋值与 `progress.Report` 全部 no-op。
+  3. 选「是」→ `_closing=true` → `_cts.Cancel()` → 先禁用整个 UI（`this.Enabled=false`，等待期间禁止再点任何控件，防关闭风暴里重入点击）→ `while(_session.IsRunning) await Task.Yield()` → `_forceClose=true` → `Close()`。不另设 5s 墙钟（Kill 已有 3s 封顶，I1 终结；卡死活进程为已接受风险，但**不得**在 Session 还在写 job 时 Dispose 窗体）。**重入守卫（grilling R3，I4）**：等待期（`_closing` 已 true）再次关闭 → 直接 `e.Cancel=true`，不再弹第二个 MessageBox。
+  4. `_closing` 语义（grilling R3，I2）：窗体 Dispose 发生在 `IsRunning==false` 之后，Session 的 job 赋值与 `progress.Report` 全部先于 `Close()` 完成 → **安全，无需 no-op**；真正可能迟到的是已入队的 progress 回调与版本探测 continuation → `MainForm` 的 `OnJobUpdated` handler 与 `TryGetVersionAsync` continuation 以 `if (_closing || IsDisposed) return` 自守卫。Core `RunAsync` 签名不变。
 - **运行控制防重入（grilling 2026-09-11，G1）**：`RunAsync` 入口必须防重入——若 `IsRunning` 已为 true，直接返回（不启动第二个会话），使能逻辑不得只靠 finally 里刷新按钮兜底。Start 处理器**第一行**就同步禁用「开始」（及相关控件），等不得 `IsRunning` 生效，消除双击竞态。这是 ADR-0002「并发=1」的执行保障。
+- **单轮 CTS（grilling 2026-09-11，I3）**：每次「开始」前 `new CancellationTokenSource()`；取消 / FormClosing 作用于**本轮** CTS；`RunAsync` 结束后 dispose。已取消的 token 不可复用，否则下一轮在 `ConvertAsync` 前立即 break、静默空转（全部行保持 Pending）。
 - **拖放守卫（grilling 2026-09-11，H2）**：运行期 `IsRunning` 时拖放 drop handler 直接 return（可选叠加 `AllowDrop=false`）——按钮禁用不等于窗口不接 drop，防止运行中改列表。
 - **无持久化（K14）**：V1 不写 AppData 设置。每次启动：sidecar、不跳过、输出目录空。避免 U 盘拷走后仍读本机 AppData。
 - **版本探测（K15）**：`Shown` 启动 `TryGetVersionAsync`（best-effort，不 `Wait`，3s 超时 TryKill，读 stdout）；失败/空串 → 状态栏「版本未知」，永不阻止启动。失败/超时不抛给 UI。
@@ -29,7 +30,7 @@
 ## Consequences
 
 - 正面：绑定安全；关窗不遗孤进程；xcopy 无 AppData 残留。
-- 代价：关窗等待至多 ≈ Kill 3s 封顶 + 当前进程收尾；`async void` handler 异常处理靠局部 try/catch（已接受，V1 范围）。
+- 代价：关窗等待至多 ≈ Kill 3s 封顶 + 当前进程收尾（I1 保证 kill 路径无无限挂起）；`async void` handler 异常处理靠局部 try/catch（已接受，V1 范围）。
 
 ## 关联
 

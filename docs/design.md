@@ -6,7 +6,7 @@
 | 作者 | OfdPipe GUI design |
 | 日期 | 2026-09-11 |
 | 状态 | Draft |
-| 修订 | 2026-09-11 评审修订（round 1 Issues 1–21；round 2 flatten 全路径 / glob Exclude / Kill-during-wait / TryGetVersionAsync / FormClosing / stdio 顺序）；2026-09-11 grill-with-docs 追加（R1：G1–G5；R2：H1–H3，见「grill-with-docs 评审补记」） |
+| 修订 | 2026-09-11 评审修订（round 1 Issues 1–21；round 2 flatten 全路径 / glob Exclude / Kill-during-wait / TryGetVersionAsync / FormClosing / stdio 顺序）；2026-09-11 grill-with-docs 追加（R1：G1–G5；R2：H1–H3；R3：I1–I11，见「grill-with-docs 评审补记」） |
 | 产品决策冻结 | grilling 2026-09-11（本文不重开已锁决策） |
 | 目标 CLI | `ofdpipe 0.1.0-beta.2`（x64 console，self-contained） |
 | 仓库现状 | 绿场：仅 `ofdpipe.exe` + `sample.ofd`，无 `.sln` / 无 C# 代码 |
@@ -427,8 +427,8 @@ using (cancellationToken.Register(tryKill))
 {
     // 4. 等待。net48 无 WaitForExitAsync；Task.Run 只等进程，不写 ConversionJob。
     //    取消时回调 Kill，使 WaitForExit 返回。
-    //    若 Kill 后进程仍卡住：循环 WaitForExit(200)，一旦 killed==true
-    //    再 WaitForExit(3000) 后 break，不二次 Kill（已接受风险）。
+    //    若 Kill 后进程仍卡住：循环 WaitForExit(200)，一旦 killed 置位（I9：跨线程可见）
+    //    再 WaitForExit(3000) 后 break，不二次 Kill。
     await Task.Run(() =>
     {
         while (!p.WaitForExit(200))
@@ -442,10 +442,18 @@ using (cancellationToken.Register(tryKill))
     });
 }
 
-// 5. 排空结束
-await Task.WhenAll(stdoutTask, stderrTask);
+// 4b.（I1）Kill 路径终结：3s 封顶后若仍 !HasExited，p.Dispose() 关闭管道句柄，
+//     使 CopyToAsync 任务 fault 完成；否则第 5 步 drain await 会永久挂起，
+//     连带 IsRunning 不复位、FormClosing 等待循环挂死。
+if (killed && !p.HasExited)
+{
+    try { p.Dispose(); } catch { /* 忽略 */ }
+}
 
-// 6. UTF-8 解码（conversion 与 -V 相同）
+// 5. 排空结束（I1：吞异常——kill 路径管道可能已被 Dispose，且内容无意义）
+try { await Task.WhenAll(stdoutTask, stderrTask); } catch { }
+
+// 6. UTF-8 解码（conversion 与 -V 相同）；kill 路径（Killed=true）不读 temp report——映射规则 1 优先（I1）
 var stdoutText = new UTF8Encoding(false).GetString(stdoutMs.ToArray());
 var stderrText = new UTF8Encoding(false).GetString(stderrMs.ToArray());
 
@@ -453,6 +461,7 @@ result.Killed = killed;
 ```
 
 `TryGetVersionAsync` 使用同一顺序；另用 `CancellationTokenSource(TimeSpan.FromSeconds(3))`（或传入的 `timeout`）在到期时触发步骤 3 的 `TryKill`。超时/失败返回 `null`，不抛给 UI。
+- **Kill 路径终结（grilling 2026-09-11，I1）**：kill 路径 3s 封顶后若仍 `!HasExited` → `p.Dispose()`（关闭管道句柄，drain 任务 fault 完成）；drain 的 `await` 一律 try/catch；kill 路径不读 temp report（映射规则 1 优先）。取消后 UI 必在 ~3s 内拿回控制权，无无限挂起；OS 层面僵尸进程残留仍为已接受风险，但不再阻塞 UI。`TryGetVersionAsync` 超时 TryKill 同样适用此终结。**（I9）** `killed` 标志由取消回调线程写、等待循环线程读，必须跨线程可见（Interlocked/volatile 语义），禁用裸 bool。
 
 `ProcessArgumentBuilder` 在 net48 无 `ArgumentList` 的前提下自行 **面向文件路径** 的引号规则（不是通用 argv 编码器；尾随反斜杠+引号的 `CommandLineToArgvW` 陷阱对 `GetFullPath` 文件不适用，V1 路径也不会以 `\` 结尾或含 `"`）：
 
@@ -541,7 +550,7 @@ PR1 单测必须用 **完整路径** 断言（不要只比 `"foo.pdf"` 字符串
 | 入口 | 行为 |
 |------|------|
 | 添加文件 | `OpenFileDialog`：`Multiselect=true`，`Filter=OFD 文件 (*.ofd)\|*.ofd` |
-| 添加文件夹 | `FolderBrowserDialog`；`Directory.EnumerateFiles(dir, "*.ofd", TopDirectoryOnly)`（NTFS 大小写不敏感，覆盖 `.OFD`） |
+| 添加文件夹 | `FolderBrowserDialog`；`Directory.EnumerateFiles(dir, "*.ofd", TopDirectoryOnly)`（NTFS 大小写不敏感，覆盖 `.OFD`）；0 命中 → 状态栏「该文件夹中没有 .ofd 文件」（I11），不弹模态 |
 | 拖放 | `AllowDrop`；`DataFormats.FileDrop`。文件：扩展名 `.ofd`（OrdinalIgnoreCase）。目录：同上非递归枚举。忽略其他扩展名 |
 | 去重 | 规范化 `Path.GetFullPath` 后 OrdinalIgnoreCase；已在列表中则静默跳过 |
 | 移除 | 删除选中行；`Running` 行不可移除 |
@@ -551,7 +560,7 @@ PR1 单测必须用 **完整路径** 断言（不要只比 `"foo.pdf"` 字符串
 
 ### 运行控制与按钮使能
 
-同一时刻最多一个 `ConversionSession`。`IsRunning` 在 `RunAsync` 入口置 `true`，在 `finally` 置 `false`（无论成功、取消、异常）。
+同一时刻最多一个 `ConversionSession`。`IsRunning` 在 `RunAsync` 入口置 `true`，在 `finally` 置 `false`（无论成功、取消、异常）。CTS 每轮新建（I3）：「开始」前 `new CancellationTokenSource()`，取消 / FormClosing 作用于**本轮** CTS，`RunAsync` 结束后 dispose——已取消的 token 不可复用，否则下一轮在 ConvertAsync 前立即 break、静默空转（全部行保持 Pending）。
 
 | 控件 | Enabled 当 |
 |------|------------|
@@ -598,6 +607,7 @@ bool _closing; // Session 写 job / progress.Report 见到则 no-op
 async void OnFormClosing(object sender, FormClosingEventArgs e)
 {
     if (_forceClose) return;
+    if (_closing) { e.Cancel = true; return; }   // I4：等待期第二次关闭直接挡回，不再弹 MessageBox
     if (!_session.IsRunning) return;
 
     var r = MessageBox.Show(this,
@@ -606,8 +616,9 @@ async void OnFormClosing(object sender, FormClosingEventArgs e)
     if (r != DialogResult.Yes) { e.Cancel = true; return; }
 
     e.Cancel = true;          // 挡住这一次关闭
-    _closing = true;          // 后续 job 写入 / progress.Report 全部 no-op
-    _cts.Cancel();            // Register(TryKill) 打断当前 WaitForExit（Kill 已 3s 封顶）
+    this.Enabled = false;     // G2：先禁用整个 UI，防关闭风暴里重入点击
+    _closing = true;          // handler 自守卫（I2）
+    _cts.Cancel();            // Register(TryKill) 打断当前 WaitForExit（Kill 3s 封顶，I1 终结）
     while (_session.IsRunning)
         await Task.Yield();   // 等到 Session.finally 把 IsRunning=false；不再另加 5s 墙钟
     _forceClose = true;
@@ -618,7 +629,7 @@ async void OnFormClosing(object sender, FormClosingEventArgs e)
 1. `!IsRunning` → 允许关闭。
 2. 运行中选「否」→ `e.Cancel = true`。
 3. 选「是」→ 取消当前进程，**等到 `!IsRunning`**，再 `_forceClose` 后 `Close()`。不另设 5s 墙钟：Kill 路径已有 3s `WaitForExit` 封顶；卡死进程是已接受风险，但不得在 Session 还在写 job 时 Dispose 窗体。
-4. `_closing==true` 时：`ConversionSession` 在 await 之后给 `ConversionJob` 赋值、以及 `progress.Report`，都必须 no-op（防止晚到的 UI 延续碰到已 Dispose 的网格）。
+4. `_closing` 语义（I2）：窗体 Dispose 发生在 `IsRunning==false` **之后**，Session 的 job 赋值与 `progress.Report` 全部先于 `Close()` 完成 → **安全，无需 no-op**；真正可能迟到的是已入队的 progress 回调与版本探测 continuation，由 `MainForm` 的 `OnJobUpdated` handler 与 `TryGetVersionAsync` continuation 以 `if (_closing || IsDisposed) return` 自守卫。Core 的 `RunAsync` 签名不变。
 5. `Program.Main` 保持同步：`[STAThread] static void Main()` → `Application.Run(new MainForm())`。**不要** naked `async void Main`。Start 按钮可以是 `async void`，但必须 `try/catch`。
 
 ### 详情面板与警告去重
@@ -657,6 +668,7 @@ public sealed class FontRecord
 1. **错误**：`error` / stderr，等宽、只读、可全选。右键或按钮「复制」。
 2. **警告摘要**：先按 `kind` 合计一行（`MissingResource　162`）；再列出 `(kind, message)` 及次数。不把 162 行铺进 UI。
 3. **字体**：`name` / `source` / `missing` / `hit_count`。
+4. **多选（I8）**：详情面板取 `SelectedRows[0]` 首行（DataGridView 默认 `MultiSelect=true`）。
 
 网格「警告」列只显示整数 `WarningCount`。「说明」列：失败用错误第一行；成功(警告)用 `kind ×count` 以分号拼接。
 
@@ -668,7 +680,7 @@ Process.Start(new ProcessStartInfo(outputPath) { UseShellExecute = true });
 
 `Skipped` 且文件存在时 **允许** 同样打开（PDF 是用户已有文件）。`Failed` / `Pending` / `Running` / `Cancelled` 不打开。`Process.Start` 异常（无 PDF 关联程序）用 `MessageBox` 显示异常消息。仅打开扩展名为 `.pdf` 的规划路径。
 
-建议右键菜单（PR3）：打开 PDF、打开所在文件夹（`explorer.exe /select,"path"`）、复制错误、复制源路径。
+右键菜单（PR3，I5）：打开 PDF、打开所在文件夹（`explorer.exe /select,"path"`）、**重新转换**（仅终态行 `Succeeded` / `SucceededWithWarnings` / `Skipped` 可用）、复制错误、复制源路径。
 
 ### 启动序列
 
@@ -725,7 +737,7 @@ async void OnStartClick(...)
 }
 ```
 
-4. `ConversionSession.RunAsync`：**禁止** `ConfigureAwait(false)`；**禁止** 被 `Task.Run` 包一层。内部 `await runner.ConvertAsync` 之后给 `ConversionJob` 赋值（此时仍在 UI 线程）。若 `MainForm._closing`，赋值与 `progress.Report` 均为 no-op。V1：Session 在 await 之后赋值 + `progress.Report` 刷新页脚。
+4. `ConversionSession.RunAsync`：**禁止** `ConfigureAwait(false)`；**禁止**被 `Task.Run` 包一层。内部 `await runner.ConvertAsync` 之后给 `ConversionJob` 赋值（此时仍在 UI 线程）。（I2）窗体 Dispose 晚于 `IsRunning=false`，这些写入全部安全、无需 no-op；no-op 义务在 `MainForm` 侧：`OnJobUpdated` handler 与 `TryGetVersionAsync` continuation 以 `if (_closing || IsDisposed) return` 自守卫。V1：Session 在 await 之后赋值 + `progress.Report` 刷新页脚。
 5. `ConvertAsync` 严格按编号步骤 1–6：`Start` → `CopyToAsync` stdout+stderr → `ct.Register(TryKill)` → `WaitForExit` → `await` copy tasks → UTF-8。`Task.Run` **只**包 `WaitForExit` 循环，不写绑定属性。
 6. `ConversionJob` 实现 `INotifyPropertyChanged`（`System.dll`）。每个会被网格/详情读到的 set 都 raise。构造函数：`ConversionJob(Guid id, string sourceFullPath)`，`Status=Pending`。
 7. `FormClosing` 为 `async void`，见运行控制；等到 `!IsRunning` 才 `Close()`。
@@ -1340,7 +1352,7 @@ None — all product decisions locked in grilling (2026-09-11).
   - 详情面板：错误原文、kind 合计、message 去重、字体表；复制到剪贴板。
   - 「重试失败」+ `ClearResultFields`。
   - 拖放文件/文件夹（非递归）；添加文件夹按钮。
-  - 双击打开 PDF；可选右键「打开所在文件夹」。
+  - 双击打开 PDF；行右键菜单：打开 PDF / 打开所在文件夹 / **重新转换**（终态行，I5）/ 复制错误 / 复制源路径。
   - `Shown` 启动 `TryGetVersionAsync`（不 Wait），continuation 写状态栏。
   - 手测清单：
     - `sample.ofd` → 成功(警告)/162/三字体/三组警告 106+54+2
@@ -1402,6 +1414,22 @@ stateDiagram-v2
   Skipped --> Pending: 重新转换（ClearResultFields）
 ```
 
+### R3 裁决（I1–I11；I6 复核无缺口）
+
+| # | 裁决 | 生效处 |
+|---|------|--------|
+| I1 | Kill 路径终结：Kill 后 3s 封顶仍 `!HasExited` → `p.Dispose()` 关管道句柄（drain 任务 fault 完成）；drain `await` 一律 try/catch；kill 路径不读 temp report（映射规则 1 优先）。取消后 UI 必在 ~3s 内拿回控制权，无无限挂起；OS 层面僵尸进程残留仍为已接受风险，但不再阻塞 UI。`TryGetVersionAsync` 同样适用 | §进程启动契约编号步骤；ADR-0002 |
+| I2 | `_closing` no-op 语义修正：窗体 Dispose 发生在 `IsRunning=false` 之后，Session 的 job 赋值与 `progress.Report` 全部先于 `Close()` 完成 → 安全、无需 no-op；真正风险只是已入队回调/continuation 迟到执行 → `OnJobUpdated` handler 与 `TryGetVersionAsync` continuation 在 MainForm 以 `if (_closing \|\| IsDisposed) return` 自守卫；Core `RunAsync` 签名不变 | §线程模型、§运行控制 FormClosing；ADR-0005 |
+| I3 | 单轮 CTS：每次「开始」前 `new CancellationTokenSource()`；取消 / FormClosing 作用于**本轮** CTS；`RunAsync` 结束后 dispose。已取消 token 不可复用，否则下一轮立即 break、静默空转（全部行保持 Pending） | §运行控制；ADR-0005 |
+| I4 | FormClosing 重入：`_closing==true` 期间第二次关闭 → 直接 `e.Cancel=true`，不再弹第二个 MessageBox | §运行控制 FormClosing；ADR-0005 |
+| I5 | 「重新转换」UI 入口 = 行右键菜单（仅终态行 `Succeeded`/`SucceededWithWarnings`/`Skipped` 可用）；双击保留「打开 PDF」；「重试失败」按钮不变（仅 `Failed`/`Cancelled`） | §详情面板（右键菜单）、PR3；ADR-0003 |
+| I6 | （复核无缺口）H3 重新转换 + flatten 命名稳定：列表顺序不变、贪心分配确定性 ⇒ 重新转换的行再分配得同名；只有「删行再加」才会换位改名（K11「列表顺序=添加顺序」已接受） | ADR-0003（注） |
+| I7 | G3 预期版本 `0.1.0-beta.2` 设为命名常量（`ExpectedCliVersion`）；CLI 升级按整文件夹替换，常量随发布更新 | ADR-0001（注） |
+| I8 | 详情面板取 `SelectedRows[0]`（DataGridView 默认 `MultiSelect=true`） | §详情面板与警告去重 |
+| I9 | `killed` 标志由取消回调线程写、等待循环线程读 → 必须跨线程可见（Interlocked/volatile 语义），禁用裸 bool | §进程启动契约；ADR-0002 |
+| I10 | 不变式措辞修正：「至多一个 ofdpipe 进程」→「至多一个 ofdpipe **转换**进程」；`-V` 探测为 best-effort 旁路进程（3s 内自杀、无写盘），不计入串行约束 | glossary 不变式 |
+| I11 | 「添加文件夹」0 命中 → 状态栏提示「该文件夹中没有 .ofd 文件」，不弹模态 | §添加/去重/文件夹 |
+
 ### 实现约束清单
 
 实现时逐条对照（均已并入对应 ADR / glossary）：
@@ -1413,3 +1441,10 @@ stateDiagram-v2
 5. `Program.Main` 命名 Mutex 单实例（H1）。
 6. 运行期 drop guard（H2）。
 7. 终态行「重新转换」入口，复用 `ClearResultFields`（H3）。
+8. Kill 路径终结：3s 封顶后 `!HasExited` → `p.Dispose()`；drain await try/catch；killed 路径不读 report；`TryGetVersionAsync` 同样适用（I1）。
+9. `killed` 标志跨线程可见（Interlocked/volatile）（I9）。
+10. `OnFormClosing` `_closing` 重入守卫：等待期第二次关闭直接 `e.Cancel=true`（I4）。
+11. 每次「开始」新建 CTS，本轮结束 dispose（I3）。
+12. `OnJobUpdated` / 版本探测 continuation `if (_closing || IsDisposed) return` 自守卫（I2）。
+13. 行右键菜单：打开 PDF / 打开所在文件夹 / **重新转换**（终态行）/ 复制错误 / 复制源路径（I5）；详情面板 `SelectedRows[0]`（I8）。
+14. 「添加文件夹」0 命中 → 状态栏提示（I11）；预期版本命名常量 `ExpectedCliVersion`（I7）。

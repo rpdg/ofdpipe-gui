@@ -21,7 +21,7 @@
 - **取消调度**：遍历开始时快照的 Pending 作业；`ConvertAsync` 前 ct 已取消 → break（本行及后续保持 Pending）；**不**在 ConvertAsync 前预检查后继续跑——避免进程启动后才发现 ct。
 - **重试（K18）**：「重试失败」把 `Failed`/`Cancelled` 置回 `Pending` 并 `ClearResultFields()`；进入 `Running` 时再清一次。已成功/跳过不动。
   - **两步确认（grilling 2026-09-11，G4）**：「重试失败」只把行置回 `Pending`，**不**自动开跑——用户必须再点「开始」。保持显式启动，避免误触发。
-- **重新转换（grilling 2026-09-11，H3）**：对终态行（`Succeeded` / `SucceededWithWarnings` / `Skipped`）提供「重新转换」：置回 `Pending` + `ClearResultFields()`，复用重试语义；`OutputPath` 由下一次 `Apply` 决定。补上状态机缺失的「终态 → 待处理」入口（否则唯一路径是删行再加）。
+- **重新转换（grilling 2026-09-11，H3）**：对终态行（`Succeeded` / `SucceededWithWarnings` / `Skipped`）提供「重新转换」：置回 `Pending` + `ClearResultFields()`，复用重试语义；`OutputPath` 由下一次 `Apply` 决定。补上状态机缺失的「终态 → 待处理」入口（否则唯一路径是删行再加）。**UI 入口（grilling R3，I5）**：行右键菜单「重新转换」，仅终态行可用；双击保留「打开 PDF」；「重试失败」按钮不变（仅 `Failed`/`Cancelled`）。**命名稳定性（I6 复核）**：列表顺序不变、贪心分配确定 ⇒ 重新转换的行再分配得同名；仅「删行再加」可换位改名（K11 已接受）。
 - **`ClearResultFields`**：清警告计数/分组/字体/错误/消息/页数/耗时/exit 字段；保留 `Id`/`SourcePath`；`OutputPath` 由下一次 `Apply` 决定。
 - **页脚/进度**：页脚对**全表** LINQ；ProgressBar 只用本轮 runIds 快照（`Maximum`=快照 Pending 数，`Value`=快照内已入终态数）。
 
