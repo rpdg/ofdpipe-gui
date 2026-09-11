@@ -36,7 +36,14 @@
 - 0001：I7 预期版本命名常量（随发布更新）
 - glossary：新增「Kill 路径终结（I1）」「单轮 CTS（I3）」词条；「串行」不变式放宽为「转换进程」（I10）；「Killed」词条补 I9；I8/I11 落 design.md
 
-访谈收口：K1-K23（grilling 锁定）+ R1（G1-G5）+ R2（H1-H3）+ R3（I1-I11）即 V1 设计全集。实现推进时不再重开。
+## round 4 深度推理评审（2026-09-11）
+
+- 0002：J1 `killedFlag` 内存屏障（`int` + `Interlocked.Exchange`/`Volatile.Read` 规避 Release 编译 JIT 寄存器缓存）；J2 `p.Kill()` 的 `Win32Exception` 保护；J5 `OutputSnapshot` 引入 `FileLength` 与删除微重试（补偿 FAT32 2s 时间戳精度）
+- 0005：J3 `OnFormClosing` 采用 `await Task.Delay(50)` 消除异步自旋 100% CPU；J4 Start 处理器 `catch when (!_closing)` 模态弹窗保护；J7 `DataGridView` 只读与按键防护（`FullRowSelect` / 禁 Delete 删行）；J10 `Program.Main` 静态类字段持有 `_appMutex` 防提前 GC
+- design.md：J6 `ReportItem` 标量字段可空化（`int?` 防 0 误显）；J8 Flatten 候选无界迭代生成器；J9 `ClearResultFields` 批量更新事件风暴抑制
+- glossary：同步 `OutputSnapshot`、`Killed`、`单实例（Mutex）` 等词条
+
+评审全集：K1–K23 + R1（G1–G5）+ R2（H1–H3）+ R3（I1–I11）+ R4（J1–J10）。进入 PR 实施阶段。
 
 
 ## 状态定义

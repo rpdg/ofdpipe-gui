@@ -6,7 +6,7 @@
 | 作者 | OfdPipe GUI design |
 | 日期 | 2026-09-11 |
 | 状态 | Draft |
-| 修订 | 2026-09-11 评审修订（round 1 Issues 1–21；round 2 flatten 全路径 / glob Exclude / Kill-during-wait / TryGetVersionAsync / FormClosing / stdio 顺序）；2026-09-11 grill-with-docs 追加（R1：G1–G5；R2：H1–H3；R3：I1–I11，见「grill-with-docs 评审补记」） |
+| 修订 | 2026-09-11 评审修订（round 1 Issues 1–21；round 2 flatten 全路径 / glob Exclude / Kill-during-wait / TryGetVersionAsync / FormClosing / stdio 顺序）；2026-09-11 grill-with-docs 追加（R1：G1–G5；R2：H1–H3；R3：I1–I11）；2026-09-11 深度推理评审追加（R4：J1–J10，见「深度推理评审补记」） |
 | 产品决策冻结 | grilling 2026-09-11（本文不重开已锁决策） |
 | 目标 CLI | `ofdpipe 0.1.0-beta.2`（x64 console，self-contained） |
 | 仓库现状 | 绿场：仅 `ofdpipe.exe` + `sample.ofd`，无 `.sln` / 无 C# 代码 |
@@ -1448,3 +1448,211 @@ stateDiagram-v2
 12. `OnJobUpdated` / 版本探测 continuation `if (_closing || IsDisposed) return` 自守卫（I2）。
 13. 行右键菜单：打开 PDF / 打开所在文件夹 / **重新转换**（终态行）/ 复制错误 / 复制源路径（I5）；详情面板 `SelectedRows[0]`（I8）。
 14. 「添加文件夹」0 命中 → 状态栏提示（I11）；预期版本命名常量 `ExpectedCliVersion`（I7）。
+
+---
+
+## 深度推理评审补记（2026-09-11）
+
+本节记录 2026-09-11 深度推理评审（R4）对本文及实现细节的系统性补全。重点解决并发变量可见性、WinForms 底层异常模型、生命周期死锁、文件系统时间戳精度边界与 DTO 精度丢失。冲突时以本节为准。
+
+### R4 裁决（J1–J10）
+
+| # | 裁决 | 根本原因与风险 | 生效处与实现范式 |
+|---|------|----------------|------------------|
+| J1 | `killedFlag` 原语化与内存屏障（落实 I9） | C# 局部变量无法声明 `volatile`。在 Release 优化下，`while (!p.WaitForExit(200))` 中的 `if (killed)` 极易被 JIT 提升或缓存至寄存器，导致循环无法感知取消回调的赋值，3s 封顶退化为死等 | §进程启动契约；改用 `int killedFlag = 0`，取消回调中 `Interlocked.Exchange(ref killedFlag, 1)`，等待循环中 `Volatile.Read(ref killedFlag) == 1` |
+| J2 | `p.Kill()` 的 `Win32Exception` 保护 | Windows 底层 `TerminateProcess` 遇到已退出或处于退出边缘的进程会返回 `ERROR_ACCESS_DENIED` 或 `ERROR_INVALID_HANDLE`，由 BCL 包装为 `Win32Exception`。仅捕获 `InvalidOperationException` 会导致异常在 `_cts.Cancel()` 触发时穿透崩溃 UI 线程 | §进程启动契约；`tryKill` 捕获 `catch (Exception ex) when (ex is InvalidOperationException \|\| ex is Win32Exception)` |
+| J3 | `OnFormClosing` 异步自旋消除 | `Task.Yield()` 在 WinForms 消息泵中没有时间延迟，会在取消等待期间（最长 3s）以极高频率反复 post 消息，形成异步忙等待并将单核 CPU 打满 100% | §运行控制 FormClosing；将 `while (_session.IsRunning) await Task.Yield()` 改为 `await Task.Delay(50)`，优雅让出控制权且零 CPU 开销 |
+| J4 | 关窗禁用态模态弹窗防护 | 用户确认关窗后 `this.Enabled = false`。若此时 `_session.RunAsync` 异常终止，`OnStartClick` 的 catch 块弹出 `MessageBox`，在已 Disabled 窗体上弹出模态框易导致焦点丢失与假死 | §线程模型 Start 处理器；异常捕获改为 `catch (Exception ex) when (!_closing)`，退出中静默抑制弹窗 |
+| J5 | `OutputSnapshot` FAT32 时间戳补偿与文件锁 | FAT32/exFAT 时间戳精度仅 2 秒。覆盖写入并在 1 秒内取消时，时间戳未变会导致 `ShouldDeleteOutput` 误判为未修改而保留截断 PDF；此外刚 Kill 后删文件可能偶发文件锁竞争 | §数据模型、`OutputCleanup`；`OutputSnapshot` 增加 `long? FileLength`（双重校验大小与时间戳）；`File.Delete` 清理包裹 try/catch 并作微延迟重试 |
+| J6 | `ReportItem` 标量数值可空化 | 损坏 OFD 输出的 JSON 缺失 `total_pages`、`elapsed_ms`、`warning_count`。若 DTO 声明为 `int`，DCJS 赋予默认值 0，导致网格把失败项的页数/耗时误显为 0 而非空白 | §数据模型 DTO；`ReportItem` 中的 `TotalPages`、`ElapsedMs`、`WarningCount` 均改为 `int?` |
+| J7 | `DataGridView` 只读与按键防护 | 网格默认 `SelectionMode` 为 `RowHeaderSelect`，用户点击普通单元格时 `SelectedRows` 为空，直接访问 `SelectedRows[0]` 会抛越界异常；网格默认 `AllowUserToDeleteRows = true`，运行期按键盘 Delete 会篡改作业列表 | §主窗口布局、§详情面板；设置 `SelectionMode = FullRowSelect`、`ReadOnly = true`、`AllowUserToDeleteRows = false`；详情面板安全访问 `CurrentRow?.DataBoundItem` |
+| J8 | Flatten 候选生成器无界迭代保证 | 伪代码候选集合 `{ stem, parent_stem, parent_stem_2 }` 若直接实现为固定数组，第 4 个同名同 parent 冲突将静默落空导致 `job.OutputPath` 未分配 | §输出路径策略；`candidates` 必须是基于 `yield return` 的无界生成器（`stem.pdf` → `{parent}_{stem}.pdf` → `{parent}_{stem}_{n}.pdf`） |
+| J9 | `ClearResultFields` 批量更新事件风暴抑制 | 重置 8 个字段连续触发 8 次 `PropertyChanged`。重试 200 个任务会引发 1600+ 次事件与网格刷新，造成卡顿 | §作业状态机、`ConversionJob`；批量重置时包裹 `bindingList.RaiseListChangedEvents = false/true` + `ResetBindings()`，或单任务单次触发 `PropertyChanged("")` |
+| J10 | 单实例 Mutex 防 GC 提前回收 | 局部变量 `using (var mutex = new Mutex(...))` 在 Release 编译下易被 JIT 判定后续无引用，在 `Application.Run` 期间提早被 GC Finalize 释放内核对象 | §启动序列、`Program.Main`；在 `Program` 中以类静态字段 `private static Mutex _appMutex;` 显式持有进程存活期 |
+
+### 核心实现补丁规范
+
+#### 1. 编号步骤 3–4b 线程安全实现（J1, J2）
+
+```csharp
+// 3. 在等待之前注册 Kill。使用 Interlocked 保证跨线程写入与读取的内存屏障
+int killedFlag = 0; // 0: 假, 1: 真
+Action tryKill = () =>
+{
+    try
+    {
+        if (p != null && !p.HasExited)
+        {
+            p.Kill();
+            Interlocked.Exchange(ref killedFlag, 1);
+        }
+    }
+    catch (Exception ex) when (ex is InvalidOperationException || ex is Win32Exception)
+    {
+        // 进程已退出或处于退出边缘导致句柄拒绝，忽略
+    }
+};
+
+using (cancellationToken.Register(tryKill))
+{
+    // 4. 等待。Task.Run 内以 Volatile.Read 观察状态，防止 JIT 优化 hoist
+    await Task.Run(() =>
+    {
+        while (!p.WaitForExit(200))
+        {
+            if (Volatile.Read(ref killedFlag) == 1)
+            {
+                p.WaitForExit(3000);
+                break;
+            }
+        }
+    });
+}
+
+var killed = Volatile.Read(ref killedFlag) == 1;
+
+// 4b. Kill 路径终结
+if (killed && !p.HasExited)
+{
+    try { p.Dispose(); } catch { }
+}
+```
+
+#### 2. FormClosing 消息循环保护与退避（J3, J4）
+
+```csharp
+// MainForm.cs
+async void OnFormClosing(object sender, FormClosingEventArgs e)
+{
+    if (_forceClose) return;
+    if (_closing) { e.Cancel = true; return; }
+    if (!_session.IsRunning) return;
+
+    var r = MessageBox.Show(this,
+        "正在转换。关闭将取消当前文件。若正在覆盖已有 PDF，原文件可能已损坏且无法恢复。确定退出？",
+        "OfdPipe.Gui", MessageBoxButtons.YesNo);
+    if (r != DialogResult.Yes) { e.Cancel = true; return; }
+
+    e.Cancel = true;
+    this.Enabled = false;
+    _closing = true;
+    _cts.Cancel();
+
+    // J3：使用 Delay(50) 退避，防止 Task.Yield() 造成单核 CPU 100% 忙等待
+    while (_session.IsRunning)
+        await Task.Delay(50);
+
+    _forceClose = true;
+    Close();
+}
+
+// Start 处理器（J4 防护）
+async void OnStartClick(object sender, EventArgs e)
+{
+    try
+    {
+        // 校验与运行
+        await _session.RunAsync(jobs, options, progress, _cts.Token);
+    }
+    catch (Exception ex) when (!_closing) // 关窗期间抑制报错弹窗
+    {
+        MessageBox.Show(this, ex.Message, "OfdPipe.Gui");
+    }
+    finally
+    {
+        UpdateCommands();
+    }
+}
+```
+
+#### 3. OutputSnapshot 双重比对与文件锁重试（J5）
+
+```csharp
+public sealed class OutputSnapshot
+{
+    public bool Existed { get; set; }
+    public DateTime? LastWriteTimeUtc { get; set; }
+    public long? FileLength { get; set; }
+}
+
+public static class OutputCleanup
+{
+    public static bool ShouldDeleteOutput(
+        OutputSnapshot before,
+        bool existsAfter,
+        DateTime? lastWriteTimeUtcAfter,
+        long? lengthAfter)
+    {
+        if (!existsAfter) return false;
+        if (!before.Existed) return true;
+        // FAT32 2s 精度补偿：时间戳或文件大小任一改变均判定为产生脏输出
+        return lastWriteTimeUtcAfter != before.LastWriteTimeUtc || lengthAfter != before.FileLength;
+    }
+
+    public static void TryDeleteFileWithRetry(string path)
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            try
+            {
+                if (File.Exists(path)) File.Delete(path);
+                break;
+            }
+            catch (IOException)
+            {
+                Thread.Sleep(50); // 避开刚刚 Kill 后的内核句柄撕裂延迟
+            }
+            catch { break; }
+        }
+    }
+}
+```
+
+#### 4. DTO 数值可空定义（J6）
+
+```csharp
+[DataContract]
+public sealed class ReportItem
+{
+    [DataMember(Name = "input", IsRequired = false)] public string Input { get; set; }
+    [DataMember(Name = "output", IsRequired = false)] public string Output { get; set; }
+    [DataMember(Name = "ok", IsRequired = false)] public bool Ok { get; set; }
+    [DataMember(Name = "exit_class", IsRequired = false)] public string ExitClass { get; set; }
+    [DataMember(Name = "total_pages", IsRequired = false)] public int? TotalPages { get; set; }
+    [DataMember(Name = "elapsed_ms", IsRequired = false)] public int? ElapsedMs { get; set; }
+    [DataMember(Name = "skipped_texts", IsRequired = false)] public int? SkippedTexts { get; set; }
+    [DataMember(Name = "warning_count", IsRequired = false)] public int? WarningCount { get; set; }
+    [DataMember(Name = "warnings", IsRequired = false)] public List<ReportWarning> Warnings { get; set; }
+    [DataMember(Name = "fonts", IsRequired = false)] public List<ReportFont> Fonts { get; set; }
+    [DataMember(Name = "error", IsRequired = false)] public string Error { get; set; }
+}
+```
+
+#### 5. Flatten 无界候选生成器（J8）
+
+```csharp
+private static IEnumerable<string> EnumerateCandidates(string stem, string parent)
+{
+    yield return stem + ".pdf";
+    yield return parent + "_" + stem + ".pdf";
+    int n = 2;
+    while (true)
+    {
+        yield return parent + "_" + stem + "_" + n + ".pdf";
+        n++;
+    }
+}
+```
+
+### 追加实现约束清单（15–24）
+
+15. `killedFlag` 采用 `int` + `Interlocked.Exchange` + `Volatile.Read` 原语，禁用裸局部 bool（J1）。
+16. `tryKill` 同时捕获 `InvalidOperationException` 与 `Win32Exception`，杜绝 UI 线程崩溃（J2）。
+17. `OnFormClosing` 等待循环采用 `await Task.Delay(50)`，彻底消除 100% CPU 异步自旋（J3）。
+18. `OnStartClick` 异常处理过滤 `when (!_closing)`，防止关窗中途触发假死弹窗（J4）。
+19. `OutputSnapshot` 记录 `FileLength`，结合时间戳双重判定；清理删除加微重试与异常吸收（J5）。
+20. `ReportItem` 的 `TotalPages`、`ElapsedMs`、`WarningCount` 标量必须为 `int?`（J6）。
+21. `DataGridView` 显式设置 `FullRowSelect`、`ReadOnly = true` 与 `AllowUserToDeleteRows = false`，通过 `CurrentRow` 访问详情（J7）。
+22. Flatten 消歧候选流必须为基于 `yield return` 的无界生成器（J8）。
+23. `ClearResultFields` 批量触发时挂起 `RaiseListChangedEvents` 或单次触发 `string.Empty`（J9）。
+24. `Program.Main` 必须以类级静态字段 `private static Mutex _appMutex;` 持有单实例锁（J10）。

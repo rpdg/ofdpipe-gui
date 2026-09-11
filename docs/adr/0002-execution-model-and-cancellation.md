@@ -11,9 +11,9 @@
 - **一文件一进程，并发=1**。主路径不用 ofdpipe 目录模式（需 staging 树、改变路径语义、部分失败 exit 1 难铺到任意列表）。目录模式不进 V1。
 - **调用串**：`ofdpipe --quiet --report <temp.json> [--skip-existing] "<in>" "<out>"`。`UseShellExecute=false`、`CreateNoWindow=true`、重定向 stdout/stderr。`-V` 探测复用同一组 flags。
 - **temp 报告**：`%TEMP%\OfdPipeGui\report-{guid}.json`，每进程一个 guid，`finally` 删除（忽略 IOException）。进程结束后文件不存在 ⇒ `Failed`，说明用 stderr 原文。
-- **取消**：Start + 启动 CopyToAsync 之后、WaitForExit **之前** `cancellationToken.Register(TryKill)`。`TryKill` 仅当 `!HasExited` 才 `Kill`（吞 `InvalidOperationException`）；`result.Killed=true` 仅当真对活进程 Kill。Kill 后 `WaitForExit(3000)` 封顶，不二次 Kill。**Kill 路径终结（grilling R3，I1）**：封顶后仍 `!HasExited` → `p.Dispose()` 关管道句柄，drain 任务 fault 完成；drain 的 `await` 一律 try/catch；kill 路径不读 temp report（映射规则 1 优先）——取消后 UI 必在 ~3s 内拿回控制权，OS 层面僵尸进程残留仍为已接受风险，但不再阻塞 UI。**killed 可见性（I9）**：标志由取消回调线程写、等待循环线程读，必须跨线程可见（Interlocked/volatile 语义）。
+- **取消**：Start + 启动 CopyToAsync 之后、WaitForExit **之前** `cancellationToken.Register(TryKill)`。`TryKill` 仅当 `!HasExited` 才 `Kill`，同时捕获 `InvalidOperationException` 与 `Win32Exception` 防护退出边缘异常（J2）；`result.Killed=true` 仅当真对活进程 Kill。Kill 后 `WaitForExit(3000)` 封顶，不二次 Kill。**Kill 路径终结（grilling R3，I1）**：封顶后仍 `!HasExited` → `p.Dispose()` 关管道句柄，drain 任务 fault 完成；drain 的 `await` 一律 try/catch；kill 路径不读 temp report（映射规则 1 优先）——取消后 UI 必在 ~3s 内拿回控制权，OS 层面僵尸进程残留仍为已接受风险，但不再阻塞 UI。**killed 可见性与内存屏障（I9/J1）**：标志采用 `int killedFlag` + `Interlocked.Exchange`/`Volatile.Read`，禁用局部裸 bool 防止 Release 优化被寄存器缓存。
 - **管道排空**：固定顺序 1–6（Start → CopyToAsync ×2 → Register TryKill → WaitForExit → await copy → UTF-8 解码）。**禁止** WaitForExit 后再读管道（满则死锁）；**禁止** BeginErrorReadLine 作为唯一读取手段。仅 UTF-8，不做 GBK 回退。
-- **K20 删除不完整输出**：启动前记录目标 `exists+LastWriteTimeUtc`；Kill 后 `ShouldDeleteOutput`（纯函数）命中（新出现/时间戳变）即删 `.pdf`。未改动的已有文件不删。
+- **K20 删除不完整输出**：启动前记录目标 `exists + LastWriteTimeUtc + FileLength`；Kill 后 `ShouldDeleteOutput`（纯函数）命中（新出现/时间戳变/大小变）即删 `.pdf`，补偿 FAT32 2s 时间戳精度边界，删除操作加微重试与异常吸收（J5）。未改动的已有文件不删。
 - **K23 接受原地覆盖数据丢失**：默认覆盖时 ofdpipe 直接截断目标 PDF；中途取消会删掉已改写文件，原内容**无法恢复**。V1 不做 temp-then-replace（那会改变 `--skip-existing` 语义）。要保原件必须勾选跳过。
 
 ## Consequences
