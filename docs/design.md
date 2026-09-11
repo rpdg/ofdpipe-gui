@@ -6,7 +6,7 @@
 | 作者 | OfdPipe GUI design |
 | 日期 | 2026-09-11 |
 | 状态 | Draft |
-| 修订 | 2026-09-11 评审修订（round 1 Issues 1–21；round 2 flatten 全路径 / glob Exclude / Kill-during-wait / TryGetVersionAsync / FormClosing / stdio 顺序） |
+| 修订 | 2026-09-11 评审修订（round 1 Issues 1–21；round 2 flatten 全路径 / glob Exclude / Kill-during-wait / TryGetVersionAsync / FormClosing / stdio 顺序）；2026-09-11 grill-with-docs 追加（R1：G1–G5；R2：H1–H3，见「grill-with-docs 评审补记」） |
 | 产品决策冻结 | grilling 2026-09-11（本文不重开已锁决策） |
 | 目标 CLI | `ofdpipe 0.1.0-beta.2`（x64 console，self-contained） |
 | 仓库现状 | 绿场：仅 `ofdpipe.exe` + `sample.ofd`，无 `.sln` / 无 C# 代码 |
@@ -1354,3 +1354,62 @@ None — all product decisions locked in grilling (2026-09-11).
     - zip 内无 `OfdPipe.Core.dll`
 
 合并顺序：PR1 → PR2 → PR3。之后 zip `bin\Release\net48` 作为 V1。
+
+---
+
+## grill-with-docs 评审补记（2026-09-11）
+
+本节记录 grill-with-docs 访谈对本文的补充裁决。产品与工程缺省仍以本文为准；本节为**权威裁决**，与 `docs/adr/`、`docs/glossary.md` 同步。冲突时以本节为准。
+
+### 实证复核
+
+实现前重跑 `ofdpipe.exe` 核对本文实测表，全部一致：
+
+| 声明 | 复核结果 |
+|------|----------|
+| `-V` → stdout | `ofdpipe 0.1.0-beta.2`，exit 0，stderr 空 ✓ |
+| 缺输入 → exit 2、**不写** report | exit 2；stderr `Error reading input file '…'：系统找不到指定的路径 (os error 3)`；无 JSON ✓（OS 文案依父目录是否存在在「文件/路径」间变，GUI 均原样透传，无影响） |
+| 成功+162 警告 → exit 0、写 JSON | exit 0，JSON 存在 ✓ |
+| `--quiet` 仍打 warning 计数到 stderr | stderr 恰 22 bytes = `162 warning(s) hidden` ✓ |
+| `--skip-existing` → `ok:true` + `exit_class:"skipped"` | 完整命中 ✓ → 坐实「必须先看 exit_class」 |
+
+### R1 裁决（G1–G4；G5 不采纳）
+
+| # | 裁决 | 生效处 |
+|---|------|--------|
+| G1 | `RunAsync` 入口防重入：`IsRunning` 已 true 则直接返回（不启动第二会话）；Start 处理器**第一行**同步禁用「开始」（及相关控件），不等 `IsRunning` 生效。消除「开始」双击竞态 | §运行控制、§线程模型；ADR-0005 |
+| G2 | FormClosing 选「是」后**先** `this.Enabled=false`（等待期禁整个 UI，防关闭风暴里重入点击），再 `while(_session.IsRunning) await Task.Yield()` | §运行控制 FormClosing；ADR-0005 |
+| G3 | `-V` 结果与预期 `0.1.0-beta.2` **不匹配** → 状态栏**软警告**（区别于普通「版本未知」），**永不**弹模态/阻止启动。防同事拷错 `ofdpipe.exe` 后解析失败显得含糊 | §启动序列；ADR-0001 |
+| G4 | (a) Flatten 目录里与本列表无关的旧 `foo.pdf`，未勾跳过 → 原地覆盖，**维持产品默认**，不加提示/不改名/不把磁盘扫描扩到列表外；(b) 「重试失败」置回 `Pending` 后**不自动开跑**——用户必须再点「开始」，保持显式启动 | §输出路径策略、§运行控制；ADR-0004 / ADR-0003 |
+| ~~G5~~ | 性能（进程启动/杀软开销，100 文件并非 30s 量级）——提出后**用户裁定不采纳**，不作为设计约束。结构不变 | — |
+
+### R2 裁决（H1–H3）
+
+| # | 裁决 | 生效处 |
+|---|------|--------|
+| H1 | `Program.Main` 命名 `Mutex` 单实例（进程存活期静态持有，`createdNew` 判定；本地/用户会话名即可，不必 `Global\` 前缀），第二实例弹「OfdPipe.Gui 已在运行」即退。防两个 GUI 并行转换同一输入/输出互踩出残破 PDF | `Program.Main` / §启动序列；ADR-0005 |
+| H2 | 运行期（`IsRunning`）拖放 drop handler 直接 return（可选叠加 `AllowDrop=false`）——按钮禁用不等于窗口不接 drop | §添加/去重、§运行控制；ADR-0005 |
+| H3 | 终态行（`Succeeded` / `SucceededWithWarnings` / `Skipped`）提供「重新转换」：置回 `Pending` + `ClearResultFields()`，复用重试语义；`OutputPath` 由下一次 `Apply` 决定。补上状态机缺失的「终态 → 待处理」入口（原唯一路径是删行再加） | §作业状态机、§运行控制；ADR-0003 |
+
+### 状态机增补（H3）
+
+新增三条转移，其余不变：
+
+```mermaid
+stateDiagram-v2
+  Succeeded --> Pending: 重新转换（ClearResultFields）
+  SucceededWithWarnings --> Pending: 重新转换（ClearResultFields）
+  Skipped --> Pending: 重新转换（ClearResultFields）
+```
+
+### 实现约束清单
+
+实现时逐条对照（均已并入对应 ADR / glossary）：
+
+1. Start handler 首行同步禁「开始」；`RunAsync` 入口防重入（G1）。
+2. FormClosing「是」路径先 `this.Enabled=false`（G2）。
+3. `TryGetVersionAsync` continuation 三态：stdout 匹配预期 → 显示版本；不匹配 → 软警告；失败/超时/空串 → 「版本未知」（G3）。
+4. Flatten 维持「列表内消歧 + 磁盘同名覆盖/跳过」；重试不自动开跑（G4）。
+5. `Program.Main` 命名 Mutex 单实例（H1）。
+6. 运行期 drop guard（H2）。
+7. 终态行「重新转换」入口，复用 `ClearResultFields`（H3）。
