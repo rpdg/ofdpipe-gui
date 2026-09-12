@@ -9,8 +9,8 @@
 ## Decision
 
 - **一文件一进程，并发=1**。主路径不用 ofdpipe 目录模式（需 staging 树、改变路径语义、部分失败 exit 1 难铺到任意列表）。目录模式不进 V1。
-- **调用串（ADR-0006）**：`ofdpipe-mini "<in>" "<out>"`（均绝对路径，无 option）。`UseShellExecute=false`、`CreateNoWindow=true`、重定向 stdout/stderr。`-V` 探测复用同一组 **PSI flags**，参数仅为 `-V`。
-- **无 temp 报告**：不写 `%TEMP%` JSON。失败说明只用 stderr 原文。mini 不能 `--quiet`，`sample.ofd` stderr ~13 KiB / 162 行，管道步骤 1–6 必须先排空再等退出。
+- **调用串（ADR-0007）**：标准 `ofdpipe --quiet --report <temp.json> "<in>" "<out>"`；迷你 `ofdpipe-mini "<in>" "<out>"`。均绝对路径，均不传 `--skip-existing`。PSI：`UseShellExecute=false`、`CreateNoWindow=true`、重定向 stdio。`-V` 打在已选 exe 上。
+- **temp 报告**：仅标准引擎写 `%TEMP%\OfdPipeGui\report-{guid}.json` 并 `finally` 删除。迷你不写。两边都必须按步骤 1–6 先排空管道（迷你 stderr 更大）。
 - **取消**：Start + 启动 CopyToAsync 之后、WaitForExit **之前** `cancellationToken.Register(TryKill)`。`TryKill` 仅当 `!HasExited` 才 `Kill`，同时捕获 `InvalidOperationException` 与 `Win32Exception` 防护退出边缘异常（J2）；`result.Killed=true` 仅当真对活进程 Kill。Kill 后 `WaitForExit(3000)` 封顶，不二次 Kill。**Kill 路径终结（grilling R3，I1）**：封顶后仍 `!HasExited` → `p.Dispose()` 关管道句柄，drain 任务 fault 完成；drain 的 `await` 一律 try/catch；kill 路径不读 temp report（映射规则 1 优先）——取消后 UI 必在 ~3s 内拿回控制权，OS 层面僵尸进程残留仍为已接受风险，但不再阻塞 UI。**killed 可见性与内存屏障（I9/J1）**：标志采用 `int killedFlag` + `Interlocked.Exchange`/`Volatile.Read`，禁用局部裸 bool 防止 Release 优化被寄存器缓存。
 - **管道排空**：固定顺序 1–6（Start → CopyToAsync ×2 → Register TryKill → WaitForExit → await copy → UTF-8 解码）。**禁止** WaitForExit 后再读管道（满则死锁）；**禁止** BeginErrorReadLine 作为唯一读取手段。仅 UTF-8，不做 GBK 回退。
 - **K20 删除不完整输出**：启动前记录目标 `exists + LastWriteTimeUtc + FileLength`；Kill 后 `ShouldDeleteOutput`（纯函数）命中（新出现/时间戳变/大小变）即删 `.pdf`，补偿 FAT32 2s 时间戳精度边界，删除操作加微重试与异常吸收（J5）。未改动的已有文件不删。

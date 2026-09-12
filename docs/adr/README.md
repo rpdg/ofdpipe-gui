@@ -1,6 +1,6 @@
 # ADR 索引 — OfdPipe GUI
 
-所有 ADR 的输入源为 `docs/design.md` 与 grill-with-docs 访谈产出（2026-09-11，R1–R5 + mini 适配）。产品决策在 grilling 锁定（K1–K23 + G/H/I/J/L + M）；CLI 契约以 ADR-0006 为准。
+所有 ADR 的输入源为 `docs/design.md` 与 grill-with-docs 访谈产出（2026-09-11，R1–R5 + mini 适配）。产品决策在 grilling 锁定（K1–K23 + G/H/I/J/L + M + N）。启动探测以 ADR-0007 为准；迷你调用面以 ADR-0006 为准。
 
 | ADR | 标题 | 状态 |
 |-----|------|------|
@@ -9,11 +9,12 @@
 | 0003 | 状态机与重试（exit/stderr 映射 / 重试） | Accepted |
 | 0004 | 输出路径策略（Sidecar / Flatten 消歧） | Accepted |
 | 0005 | UI 线程模型与生命周期（STA / FormClosing / 无持久化） | Accepted |
-| 0006 | V1 转换引擎改为 ofdpipe-mini | Accepted |
+| 0006 | 迷你引擎被选中时的调用与映射 | Accepted |
+| 0007 | 启动探测双 CLI 引擎 | Accepted |
 
 ## 开放问题
 
-无。访谈已于 2026-09-11 R5 收口，随后锁定 mini 引擎（M1–M10 / ADR-0006）。
+无。访谈已于 2026-09-11 R5 收口；mini 契约 M；双引擎探测 N1–N10 / ADR-0007。
 
 ## round 1 修订（2026-09-11）
 
@@ -63,6 +64,13 @@
 - 0003：映射表改为 exit code + `warning [` 行
 - 0004：跳过改为 Session `File.Exists`
 - design.md 文末「ofdpipe-mini 适配补记」（M1–M10）；glossary 同步
+
+## 双引擎探测（2026-09-11）
+
+- **0007**（新）：启动 `ofdpipe.exe` 优先，否则 mini；同一主窗；跳过仍 GUI 预检查
+- 0006：降为「迷你被选中时的契约」，M1 只认 mini 被 0007 部分取代
+- 0001–0003：定位、调用串、映射按引擎分支
+- design.md 文末「双引擎探测补记」（N1–N10）
 
 ## 状态定义
 

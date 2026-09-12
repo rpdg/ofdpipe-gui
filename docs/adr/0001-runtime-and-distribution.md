@@ -9,12 +9,12 @@
 ## Decision
 
 - **技术栈**：.NET Framework 4.8 + C# WinForms，`PlatformTarget=x64` + `Prefer32Bit=false`（**禁止** AnyCPU/Prefer32Bit：WoW64 下 32-bit 进程无法启动 64-bit ofdpipe-mini.exe）。
-- **分发**为文件夹 xcopy，锁定两个文件：`OfdPipe.Gui.exe` + 同目录 `ofdpipe-mini.exe`；`OfdPipe.Gui.exe.config` 为 net48 sku 声明的可接受附加税，可入 zip。**不分发** `OfdPipe.Core.dll`、**不分发**全量 `ofdpipe.exe`（ADR-0006）。
-- **ofdpipe-mini.exe 定位**：仅 `AppDomain.CurrentDomain.BaseDirectory + "ofdpipe-mini.exe"`；缺失 → 中文 MessageBox + 退出。不浏览/不搜 PATH/不持久化路径。同目录若另有 `ofdpipe.exe`，忽略。
+- **分发**为文件夹 xcopy：`OfdPipe.Gui.exe` + `.config` + **至少一份** CLI（`ofdpipe.exe` 与/或 `ofdpipe-mini.exe`，可两份）。**不分发** `OfdPipe.Core.dll`（ADR-0007）。
+- **定位（ADR-0007）**：仅 `BaseDirectory`。有 `ofdpipe.exe` → 标准引擎；否则 `ofdpipe-mini.exe` → 迷你；都没有 → MessageBox（点名两个文件名）+ 退出。不浏览/不搜 PATH。运行期不换引擎。
 - **单托管 exe**：Gui `Compile Include` Core 的 `.cs`（**必须** `Exclude` Core 的 `obj\**\*.cs` 与 `bin\**\*.cs`，否则 CS0579），禁止 `ProjectReference` Core。Core classlib 仅供测试单独编译。
-- **无第三方 JSON**：V1 不解析 `--report`，不引入 DCJS / Newtonsoft / System.Text.Json（ADR-0006）。xcopy 无第三方托管 DLL。
+- **JSON**：标准引擎用 BCL `DataContractJsonSerializer`；迷你引擎不解析 JSON。不引入 Newtonsoft / System.Text.Json。
 - **发布**：`dotnet build src/OfdPipe.Gui/OfdPipe.Gui.csproj -c Release`，zip `bin\Release\net48\`；不依赖 `/p:Platform=x64`（SDK sln 常为 AnyCPU，会指错输出目录）。
-- **版本对等软警告（G3 / L5 / M8）**：`-V` 探测结果与 `ofdpipe-mini {ExpectedCliVersion}` 不匹配时，状态栏显示软警告（区别于普通「版本未知」），**永不**弹模态/阻止启动。`ExpectedCliVersion = "0.1.0-beta.2"`。**比较规则**：`stdout.Trim()` Ordinal 等于 `ofdpipe-mini 0.1.0-beta.2`；不用 `Contains`。三态：相等 → 显示 Trim 文本；有输出但不匹配 → 软警告；失败/超时/空串 → 「ofdpipe-mini（版本未知）」。
+- **版本对等软警告（G3 / L5 / N8）**：对**已选 exe** 跑 `-V`。比较 `"{ProductName} {ExpectedCliVersion}"`（`ofdpipe 0.1.0-beta.2` 或 `ofdpipe-mini 0.1.0-beta.2`）。不匹配 → 软警告；失败/空串 → 「{产品}（版本未知）」；永不阻止启动。
 
 ## Consequences
 
