@@ -55,7 +55,7 @@
 
 ### 目标（V1）
 
-- 中文 WinForms 界面：添加文件 / 添加文件夹（默认非递归）/ 拖放 `.ofd` / 移除 / 清空。
+- 中文 WinForms 界面：添加文件 / 添加文件夹（默认递归子目录）/ 拖放 `.ofd` / 移除 / 清空。
 - GUI 拥有显式作业列表；**每个输入文件一个 CLI 进程**（标准或迷你，启动时选定）；并发 = 1（串行）。
 - 默认 sidecar 输出：`foo.ofd` → 同目录 `foo.pdf`。可选 flatten。GUI **始终**向 CLI 传输出路径。
 - 复选框「跳过已存在 PDF」→ 两种引擎都由 GUI 在启动进程前 `File.Exists(OutputPath)`，命中则 `Skipped`、不调 CLI。
@@ -73,7 +73,7 @@
 - 内嵌 PDF 预览。
 - 暴露 `--pages`、`--doc`、`--strict`、`--no-annotations`、`--no-seals`、`--font-dir`、`--fallback-font`。
 - 以 ofdpipe **目录模式** 作为主转换引擎。
-- 添加文件夹默认递归；并行 > 1。
+- 并行 > 1。
 - 翻译 CLI / JSON 里的英文（及中文 OS）错误串。
 - 32-bit Windows、AnyCPU、从 PATH 或设置项寻找 `ofdpipe`。
 - 设置中持久化 `ofdpipe` 路径。
@@ -592,13 +592,13 @@ PR1 单测必须用 **完整路径** 断言（不要只比 `"foo.pdf"` 字符串
 | 入口 | 行为 |
 |------|------|
 | 添加文件 | `OpenFileDialog`：`Multiselect=true`，`Filter=OFD 文件 (*.ofd)\|*.ofd` |
-| 添加文件夹 | `FolderBrowserDialog`；`Directory.EnumerateFiles(dir, "*.ofd", TopDirectoryOnly)`（NTFS 大小写不敏感，覆盖 `.OFD`）；0 命中 → 状态栏「该文件夹中没有 .ofd 文件」（I11），不弹模态 |
-| 拖放 | `AllowDrop`；`DataFormats.FileDrop`。文件：扩展名 `.ofd`（OrdinalIgnoreCase）。目录：同上非递归枚举。忽略其他扩展名 |
+| 添加文件夹 | `FolderBrowserDialog`；**递归**收集目录树全部 `.ofd`（`CollectOfdFiles`：栈式遍历，跳过不可访问子目录、不跟进目录联接，防环形死循环；NTFS 大小写不敏感，覆盖 `.OFD`）；0 命中 → 状态栏「该文件夹（含子目录）中没有 .ofd 文件」（I11），不弹模态；> 5000 个先确认 |
+| 拖放 | `AllowDrop`；`DataFormats.FileDrop`。文件：扩展名 `.ofd`（OrdinalIgnoreCase）。目录：同「添加文件夹」**递归**枚举。忽略其他扩展名 |
 | 去重 | 规范化 `Path.GetFullPath` 后 OrdinalIgnoreCase；已在列表中则静默跳过 |
 | 移除 | 删除选中行；`Running` 行不可移除 |
 | 清空 | 非运行时清空 `BindingList` |
 
-不递归是产品锁定。V1 不提供「递归添加」隐藏选项。
+递归添加 = 产品决策（fix 2026-09-12 逆转原「不递归」锁定）：添加文件夹与拖放文件夹均递归子目录；单目录不可访问跳过不中断；不跟进目录联接。无独立「递归/非递归」开关，行为固定为递归。
 
 ### 运行控制与按钮使能
 
@@ -1426,7 +1426,7 @@ None — locked through R5、mini（M）与双引擎探测（N1–N10）。
   - 「跳过已存在 PDF」→ Session `File.Exists` 预检查；网格出现 `Skipped`（不调 CLI）。
   - 详情面板：错误原文、kind 合计、message 去重；**无字体表**（mini 不输出 fonts）；复制到剪贴板。
   - 「重试失败」+ `ClearResultFields`。
-  - 拖放文件/文件夹（非递归）；添加文件夹按钮。
+  - 拖放文件/文件夹（递归子目录）；添加文件夹按钮。
   - 双击打开 PDF；行右键菜单：打开 PDF / 打开所在文件夹（输出 PDF 规划路径，L3）/ **重新转换**（终态行，I5）/ 复制错误 / 复制源路径。
   - `Shown` 启动 `TryGetVersionAsync`（不 Wait），continuation 按 L5 精确匹配写状态栏三态。
   - 手测清单：

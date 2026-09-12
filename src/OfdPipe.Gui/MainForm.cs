@@ -189,7 +189,7 @@ namespace OfdPipe.Gui
 
         private void OnAddFolderClick(object sender, EventArgs e)
         {
-            using (var dlg = new FolderBrowserDialog { Description = "选择包含 .ofd 文件的文件夹（不递归）" })
+            using (var dlg = new FolderBrowserDialog { Description = "选择包含 .ofd 文件的文件夹（递归子目录）" })
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 AddFolder(dlg.SelectedPath);
@@ -359,23 +359,58 @@ namespace OfdPipe.Gui
         private void AddFolder(string dir)
         {
             if (_session.IsRunning) return;
-            string[] files;
-            try
+            var files = CollectOfdFiles(dir);
+            if (files.Count == 0)
             {
-                files = Directory.EnumerateFiles(dir, "*.ofd", SearchOption.TopDirectoryOnly).ToArray();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ex.Message, "OfdPipe.Gui");
+                _lblFooter.Text = "该文件夹（含子目录）中没有 .ofd 文件";
                 return;
             }
-
-            if (files.Length == 0)
+            if (files.Count > 5000)
             {
-                _lblFooter.Text = "该文件夹中没有 .ofd 文件";
-                return;
+                // 防误点盘符根目录：超大目录给确认，避免一次性灌入几千行
+                var r = MessageBox.Show(this,
+                    string.Format("该文件夹（含子目录）共找到 {0} 个 .ofd 文件。仍要全部添加吗？", files.Count),
+                    "OfdPipe.Gui", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (r != DialogResult.Yes) return;
             }
             AddFiles(files);
+        }
+
+        /// <summary>
+        /// 递归收集目录树下的全部 .ofd（含子目录）。单个子目录不可访问时跳过、不中断整棵遍历；
+        /// 不跟进符号链接/目录联接（防环形死循环）。
+        /// </summary>
+        private static List<string> CollectOfdFiles(string root)
+        {
+            var result = new List<string>();
+            var stack = new Stack<string>();
+            stack.Push(root);
+            while (stack.Count > 0)
+            {
+                string dir = stack.Pop();
+
+                try
+                {
+                    var attr = File.GetAttributes(dir);
+                    if ((attr & FileAttributes.ReparsePoint) != 0) continue; // 不跟进联接/符号链接
+                }
+                catch { continue; }
+
+                try
+                {
+                    foreach (var f in Directory.EnumerateFiles(dir, "*.ofd", SearchOption.TopDirectoryOnly))
+                        result.Add(f);
+                }
+                catch { /* 该目录不可枚举：跳过 */ }
+
+                try
+                {
+                    foreach (var d in Directory.EnumerateDirectories(dir))
+                        stack.Push(d);
+                }
+                catch { /* 该目录不可枚举：跳过 */ }
+            }
+            return result;
         }
 
         private void OnDragEnter(object sender, DragEventArgs e)
