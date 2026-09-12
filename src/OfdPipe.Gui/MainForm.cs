@@ -212,6 +212,7 @@ namespace OfdPipe.Gui
         {
             if (_session.IsRunning) return;
             _binding.Clear();
+            _runIds = new List<Guid>(); // 清空后进度条/页脚不得残留旧批次
             UpdateCommands();
         }
 
@@ -299,35 +300,31 @@ namespace OfdPipe.Gui
         private void OnRetryClick(object sender, EventArgs e)
         {
             if (_session.IsRunning) return;
-            _binding.RaiseListChangedEvents = false;
-            try
-            {
-                foreach (var j in _binding.Where(j => j.Status == JobStatus.Failed || j.Status == JobStatus.Cancelled))
-                {
-                    j.ClearResultFields();
-                    j.Status = JobStatus.Pending;
-                }
-            }
-            finally
-            {
-                _binding.RaiseListChangedEvents = true;
-                _binding.ResetBindings();
-            }
-            UpdateCommands();
+            ResetJobs(j => j.Status == JobStatus.Failed || j.Status == JobStatus.Cancelled);
         }
 
         private void ReconvertSelected()
         {
-            var jobs = _grid.SelectedRows
+            var selected = _grid.SelectedRows
                 .Cast<DataGridViewRow>()
                 .Select(r => r.DataBoundItem as ConversionJob)
                 .Where(j => j != null);
+            ResetJobs(j => IsTerminal(j.Status), selected);
+        }
+
+        /// <summary>
+        /// 批量重置作业为 Pending（清结果字段）。挂起 BindingList 事件，一次 ResetBindings，
+        /// 避免对多行连发 ClearResultFields 造成网格刷新生效（J9 事件风暴抑制）。
+        /// </summary>
+        private void ResetJobs(Func<ConversionJob, bool> predicate, IEnumerable<ConversionJob> source = null)
+        {
+            var jobs = source ?? _binding.Where(predicate);
             _binding.RaiseListChangedEvents = false;
             try
             {
                 foreach (var j in jobs)
                 {
-                    if (!IsTerminal(j.Status)) continue;
+                    if (!predicate(j)) continue;
                     j.ClearResultFields();
                     j.Status = JobStatus.Pending;
                 }
@@ -416,17 +413,11 @@ namespace OfdPipe.Gui
         private void OpenSelectedFolder()
         {
             var job = CurrentJob;
-            if (job == null || !CanOpenFolder(job)) return;
+            if (job == null || !CanOpenFolder(job)) return; // 门已保证父目录存在
             var output = job.OutputPath;
 
             try
             {
-                var parent = Path.GetDirectoryName(output);
-                if (string.IsNullOrEmpty(parent) || !Directory.Exists(parent))
-                {
-                    MessageBox.Show(this, "输出目录不存在：\n" + (parent ?? output), "OfdPipe.Gui");
-                    return;
-                }
                 Process.Start("explorer.exe", "/select,\"" + output + "\"");
             }
             catch (Exception ex)
@@ -504,8 +495,13 @@ namespace OfdPipe.Gui
             var cell = _grid.Rows[e.RowIndex].Cells[col];
             if (cell.Visible)
                 _grid.CurrentCell = cell;
-            _grid.ClearSelection();
-            _grid.Rows[e.RowIndex].Selected = true;
+            // 仅当右键命中的行不在当前选中集合内才重置选择；否则保留 Shift/Ctrl 多选，
+            // 供菜单的「重新转换」（遍历 SelectedRows）批量处理（多选右键）。
+            if (!_grid.Rows[e.RowIndex].Selected)
+            {
+                _grid.ClearSelection();
+                _grid.Rows[e.RowIndex].Selected = true;
+            }
         }
 
         private void OnGridCellDoubleClick(object sender, DataGridViewCellEventArgs e)
@@ -577,6 +573,11 @@ namespace OfdPipe.Gui
             _btnRetry.Enabled = !running && hasRetryable;
 
             _gridMenu.Enabled = !running;
+
+            // 列表操作（增/删/清空/重试/重新转换）只走 UpdateCommands，
+            // 必须在同一处刷新页脚与进度条，否则结束后仍显示旧批次统计（List ops UI 漂移）。
+            UpdateProgress();
+            UpdateFooter();
         }
 
         private void OnJobUpdated(ConversionJob job)

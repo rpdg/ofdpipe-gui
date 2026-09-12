@@ -68,7 +68,7 @@ namespace OfdPipe.Core
                         if (result.Killed)
                         {
                             job.Status = JobStatus.Cancelled;
-                            job.Message = "已取消";
+                            job.Message = JobStatusMapper.ToDisplayName(JobStatus.Cancelled);
                             progress?.Report(job);
                             break;
                         }

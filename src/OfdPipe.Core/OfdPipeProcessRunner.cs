@@ -86,8 +86,10 @@ namespace OfdPipe.Core
             }
             catch (Exception ex)
             {
-                if (result.StartException == null && string.IsNullOrEmpty(result.ParseError))
-                    result.StartException = ex;
+                // L4：ConvertAsync 不向外抛。进程已 Start（此 catch 前 StartException 必为 null），
+                // 未吞异常按契约进 ParseError；不得塞进 StartException（语义=进程从未启动）。
+                if (string.IsNullOrEmpty(result.ParseError))
+                    result.ParseError = ex.ToString();
             }
             finally
             {
@@ -202,14 +204,26 @@ namespace OfdPipe.Core
                 bool exited = true;
                 try { exited = p.HasExited; }
                 catch (InvalidOperationException) { }
+
                 if (wasKilled && !exited)
                 {
-                    try { p.Dispose(); }
+                    // I1：Kill 后 3s 仍未退出（僵尸 / 内核挂起 / 子进程持写端）。
+                    // 实测（net48 探针）：此时 Process.Dispose() 或 BaseStream.Close() 都不能解除
+                    // 挂起的 CopyToAsync——管道写端被残留进程持有，ReadFile 会一直阻塞。
+                    // 排空永无界等待会把死锁带进 UI（DrainAsync 不返回 → IsRunning 恒 true →
+                    // FormClosing 禁用窗体死循环）。Killed 路径本就不读输出，
+                    // 直接关闭流并跳过排空等待，确保取消后 UI 在 ~3s 内拿回控制权（ADR-0002 I1）。
+                    try { p.StandardOutput.BaseStream.Close(); } catch { }
+                    try { p.StandardError.BaseStream.Close(); } catch { }
+                    try { p.Dispose(); } catch { }
+                    ObserveDrain(stdoutTask, stderrTask); // 吞掉 closed-stream 引发的中断异常，避免未观察任务崩溃
+                }
+                else
+                {
+                    // 自然退出或被 Kill 后 3s 内退出的进程：管道写端已关，排空可正常完成。
+                    try { await Task.WhenAll(stdoutTask, stderrTask); }
                     catch { }
                 }
-
-                try { await Task.WhenAll(stdoutTask, stderrTask); }
-                catch { }
 
                 var stdoutText = new UTF8Encoding(false).GetString(stdoutMs.ToArray());
                 var stderrText = new UTF8Encoding(false).GetString(stderrMs.ToArray());
@@ -227,6 +241,20 @@ namespace OfdPipe.Core
             {
                 try { p.Dispose(); }
                 catch { }
+            }
+        }
+
+        /// <summary>
+        /// 观察被弃置的排空任务并吞掉其异常。kill-hang 路径关闭流后 CopyToAsync 会以 IOException
+        /// fault；net48 中未观察的任务异常视为未处理，可能触发进程级崩溃（TaskScheduler 默认策略）。
+        /// </summary>
+        private static void ObserveDrain(params Task[] tasks)
+        {
+            foreach (var t in tasks)
+            {
+                t.ContinueWith(
+                    x => { try { x.GetAwaiter().GetResult(); } catch { } },
+                    TaskContinuationOptions.OnlyOnFaulted);
             }
         }
 

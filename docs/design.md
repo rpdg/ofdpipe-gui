@@ -471,16 +471,21 @@ using (cancellationToken.Register(tryKill))
     });
 }
 
-// 4b.（I1）Kill 路径终结：3s 封顶后若仍 !HasExited，p.Dispose() 关闭管道句柄，
-//     使 CopyToAsync 任务 fault 完成；否则第 5 步 drain await 会永久挂起，
-//     连带 IsRunning 不复位、FormClosing 等待循环挂死。
+// 4b.（I1 fix 2026-09-12）Kill 路径终结：3s 封顶后若仍 !HasExited，不再无界等待排空。
+//     实测 p.Dispose()/BaseStream.Close() 都不能故障完成 CopyToAsync（管道写端被残留进程持有）。
+//     直接关闭流并跳过 WhenAll（Killed 路径不读输出），ObserveDrain 吞中断异常。
 if (killed && !p.HasExited)
 {
+    try { p.StandardOutput.BaseStream.Close(); } catch { }
+    try { p.StandardError.BaseStream.Close(); } catch { }
     try { p.Dispose(); } catch { /* 忽略 */ }
+    ObserveDrain(stdoutTask, stderrTask);
 }
-
-// 5. 排空结束（I1：吞异常——kill 路径管道可能已被 Dispose，且内容无意义）
-try { await Task.WhenAll(stdoutTask, stderrTask); } catch { }
+else
+{
+    // 自然退出 / Kill 后 3s 内退出：管道写端已关，排空正常完成
+    try { await Task.WhenAll(stdoutTask, stderrTask); } catch { }
+}
 
 // 6. UTF-8 解码（conversion 与 -V 相同）；kill 路径（Killed=true）不解析 stderr 警告——映射规则 Killed 优先（I1）
 var stdoutText = new UTF8Encoding(false).GetString(stdoutMs.ToArray());
@@ -490,7 +495,7 @@ result.Killed = killed;
 ```
 
 `TryGetVersionAsync` 使用同一顺序；另用 `CancellationTokenSource(TimeSpan.FromSeconds(3))`（或传入的 `timeout`）在到期时触发步骤 3 的 `TryKill`。超时/失败返回 `null`，不抛给 UI。
-- **Kill 路径终结（grilling 2026-09-11，I1）**：kill 路径 3s 封顶后若仍 `!HasExited` → `p.Dispose()`（关闭管道句柄，drain 任务 fault 完成）；drain 的 `await` 一律 try/catch；kill 路径不读 temp report（映射规则 1 优先）。取消后 UI 必在 ~3s 内拿回控制权，无无限挂起；OS 层面僵尸进程残留仍为已接受风险，但不再阻塞 UI。`TryGetVersionAsync` 超时 TryKill 同样适用此终结。**（I9）** `killed` 标志由取消回调线程写、等待循环线程读，必须跨线程可见（Interlocked/volatile 语义），禁用裸 bool。
+- **Kill 路径终结（grilling 2026-09-11，I1；fix 2026-09-12 修正机制）**：kill 路径 3s 封顶后若仍 `!HasExited` → **不再无界等待排空**。实测（net48 探针）：`Process.Dispose()` / `BaseStream.Close()` 都不能解除挂起的 `CopyToAsync` —— 管道写端被残留进程持有，`ReadFile` 一直阻塞。故 kill-hang 分支直接关闭 stdout/stderr 流并 **跳过 `WhenAll`**（Killed 路径本就不读输出），弃置任务交给 `ObserveDrain` 吞中断异常（防 net48 未观察任务崩溃）。drain 的 `await` 一律 try/catch；kill 路径不读 temp report（映射规则 1 优先）。取消后 UI 必在 ~3s 内拿回控制权，无无限挂起；OS 层面僵尸进程残留仍为已接受风险，但不再阻塞 UI。`TryGetVersionAsync` 超时 TryKill 同样适用此终结。**（I9）** `killed` 标志由取消回调线程写、等待循环线程读，必须跨线程可见（Interlocked/volatile 语义），禁用裸 bool。
 
 `ProcessArgumentBuilder` 在 net48 无 `ArgumentList` 的前提下自行 **面向文件路径** 的引号规则（不是通用 argv 编码器；尾随反斜杠+引号的 `CommandLineToArgvW` 陷阱对 `GetFullPath` 文件不适用，V1 路径也不会以 `\` 结尾或含 `"`）：
 
@@ -798,7 +803,7 @@ async void OnStartClick(...)
 
 - 读 report：`File.ReadAllText(path, new UTF8Encoding(false))` 或 `DataContractJsonSerializer.ReadObject(FileStream)`（无 BOM，已实测可用）。
 - stderr/stdout：见 K12，仅 UTF-8。
-- net48 默认 **不** 开超长路径。路径 ≥ 260 字符可能失败：捕获 `PathTooLongException` / Win32 错误，该行 `Failed`，原文进说明。V1 不加 `longPathAware` manifest。
+- net48 长路径：app.manifest 已设 `longPathAware`（Win10 1607+ / Win11），解除 MAX_PATH(260) 限制 —— 批处理工具避免深层路径（OneDrive/网络共享/深层归档目录）静默丢文件。路径 ≥ 260 仍可能因个别 API 失败：捕获 `PathTooLongException` / Win32 错误，该行 `Failed`，原文进说明。
 - Unicode 文件名：C# 字符串 + 引号包裹传给 Rust CLI；手测用含「合同」等中文名。
 
 ### 构建与调试
@@ -1337,7 +1342,7 @@ V1 只在 PR3 合并后打 zip，不要在 PR2 切片结束时当正式版发出
 | 机器无 .NET 4.8 | 中 | OS 对话框；文档写前置条件；V1 不做自定义检测 |
 | Flatten basename 冲突互相覆盖 | 中 | K11 全路径算法 + 非 Pending 种子；单测 |
 | Flatten 空目录 / CreateDirectory 失败导致 `async void` 崩溃 | 中 | Start 使能与 try/catch MessageBox（K19） |
-| net48 长路径 / 奇异 Unicode 名 | 中 | 行级 Failed + 原文；不启用未测的 longPathAware |
+| net48 长路径 / 奇异 Unicode 名 | 中 | manifest `longPathAware` 已启用；个别 API 仍失败的行走 Failed + 原文 |
 | Kill 后 ofdpipe 自有 temp 残留 | 低 | 已接受；GUI 不扫描 CLI 内部 temp |
 | 误把 `--quiet`/`--report` 传给 mini | 高 | 参数构建器只输出 in/out 两路径；单测禁止 option |
 | 跳过仍去调 CLI | 高 | Session 预检查 `File.Exists`，不启动进程（M4） |
