@@ -69,6 +69,7 @@ namespace OfdPipe.Core.Tests
 
             Assert.Equal(JobStatus.Succeeded, jobs[0].Status);
             Assert.Equal(JobStatus.Cancelled, jobs[1].Status);
+            Assert.Equal("已取消", jobs[1].Message);
             Assert.Equal(JobStatus.Pending, jobs[2].Status);
             Assert.Equal(JobStatus.Pending, jobs[3].Status);
         }

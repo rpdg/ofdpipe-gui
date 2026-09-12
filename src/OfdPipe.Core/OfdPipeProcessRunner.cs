@@ -9,9 +9,9 @@ using System.ComponentModel;
 namespace OfdPipe.Core
 {
     /// <summary>
-    /// 进程监督单点（K5、K10、K12）。编号步骤 1–6 顺序不可调换：
-    /// Start → CopyToAsync stdout+stderr → ct.Register(TryKill) → WaitForExit → await copy → UTF-8。
-    /// 转换与 -V 探测共用同一组 PSI flags。只返回 FileConversionResult，不改 ConversionJob。
+    /// 进程监督：Start → 排空管道 → Register(Kill) → WaitForExit → 读完管道 → UTF-8。
+    /// 顺序不可调换（先等再读会在管道满时死锁）。只返回 FileConversionResult，不改 ConversionJob。
+    /// ConvertAsync 不向外抛：启动失败进 StartException，其余进 ParseError。
     /// </summary>
     public sealed class OfdPipeProcessRunner : IOfdPipeRunner
     {
@@ -23,55 +23,57 @@ namespace OfdPipe.Core
             CancellationToken cancellationToken)
         {
             var result = new FileConversionResult();
-            result.OutputBefore = OutputCleanup.Snapshot(outputPath);
-
-            // 标准引擎独有 temp report（K9）。迷你引擎不写。
             string reportPath = null;
-            if (engine == CliEngine.Standard)
-            {
-                reportPath = BuildTempReportPath();
-            }
-
             var sw = Stopwatch.StartNew();
             try
             {
+                result.OutputBefore = OutputCleanup.Snapshot(outputPath);
+                if (engine == CliEngine.Standard)
+                    reportPath = BuildTempReportPath();
+
                 var args = ProcessArgumentBuilder.BuildConversion(engine, reportPath, inputPath, outputPath);
                 var psi = BuildStartInfo(exePath, args);
 
                 Process p;
                 try
                 {
-                    p = Process.Start(psi); // 步骤 1
+                    p = Process.Start(psi);
                 }
-                catch (Exception ex) // 启动失败进 StartException（L4），不抛
+                catch (Exception ex)
                 {
                     result.StartException = ex;
-                    result.ElapsedMs = sw.ElapsedMilliseconds;
+                    return result;
+                }
+                if (p == null)
+                {
+                    result.StartException = new InvalidOperationException("无法启动转换进程。");
                     return result;
                 }
 
-                var run = await DrainAsync(p, cancellationToken); // 步骤 2–6
-                sw.Stop();
-                result.ElapsedMs = sw.ElapsedMilliseconds;
+                ProcessRun run;
+                try
+                {
+                    run = await DrainAsync(p, cancellationToken);
+                }
+                catch (Exception ex)
+                {
+                    result.ParseError = ex.ToString();
+                    return result;
+                }
+
                 result.Killed = run.Killed;
                 result.ExitCode = run.ExitCode;
                 result.StandardOutputText = run.Stdout;
                 result.StandardErrorText = run.Stderr;
 
-                // kill 路径不读 report（映射规则 Killed 优先）
                 if (!run.Killed && engine == CliEngine.Standard && reportPath != null && File.Exists(reportPath))
                 {
                     if (ReportParser.TryParseFile(reportPath, out var doc, out var err))
-                    {
                         result.Report = doc;
-                    }
                     else
-                    {
                         result.ParseError = err;
-                    }
                 }
 
-                // K20：kill 路径删除不完整输出
                 if (run.Killed && outputPath != null)
                 {
                     var after = OutputCleanup.Snapshot(outputPath);
@@ -82,12 +84,19 @@ namespace OfdPipe.Core
                     }
                 }
             }
+            catch (Exception ex)
+            {
+                if (result.StartException == null && string.IsNullOrEmpty(result.ParseError))
+                    result.StartException = ex;
+            }
             finally
             {
+                sw.Stop();
+                result.ElapsedMs = sw.ElapsedMilliseconds;
                 if (reportPath != null)
                 {
                     try { File.Delete(reportPath); }
-                    catch (IOException) { /* 忽略 */ }
+                    catch (IOException) { }
                     catch (UnauthorizedAccessException) { }
                 }
             }
@@ -124,7 +133,7 @@ namespace OfdPipe.Core
             }
         }
 
-        /// <summary>标准引擎 temp report 路径（每个进程一次 guid），目录不存在则创建。</summary>
+        /// <summary>标准引擎每进程一份 %TEMP%\OfdPipeGui\report-{guid}.json；目录不存在则创建。</summary>
         private static string BuildTempReportPath()
         {
             var dir = Path.Combine(Path.GetTempPath(), "OfdPipeGui");
@@ -137,10 +146,10 @@ namespace OfdPipe.Core
         {
             return new ProcessStartInfo
             {
-                FileName = exePath,                       // 绝对路径，与 GUI 同目录
-                Arguments = arguments,                    // 见 ProcessArgumentBuilder
+                FileName = exePath,
+                Arguments = arguments,
                 WorkingDirectory = Path.GetDirectoryName(exePath),
-                UseShellExecute = false,                  // 禁止：会弹 console 窗口、无法重定向
+                UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -148,77 +157,77 @@ namespace OfdPipe.Core
             };
         }
 
-        /// <summary>步骤 2–6 的共享排水实现（conversion 与 -V 相同）。</summary>
+        /// <summary>转换与 -V 共用的排水。Kill 必须在 WaitForExit 期间注册，否则取消按钮无效。</summary>
         private static async Task<ProcessRun> DrainAsync(Process p, CancellationToken ct)
         {
-            // 2. 立刻开始排空管道（在 WaitForExit 之前），防止管道满死锁（K12；mini stderr 13KiB）
-            var stdoutMs = new MemoryStream();
-            var stderrMs = new MemoryStream();
-            var stdoutTask = p.StandardOutput.BaseStream.CopyToAsync(stdoutMs);
-            var stderrTask = p.StandardError.BaseStream.CopyToAsync(stderrMs);
-
-            // 3. 在等待之前注册 Kill。仅当回调对活进程 Kill 才置 killed（I9/J1：int + Interlocked/Volatile）
-            int killed = 0;
-            Action tryKill = () =>
+            try
             {
-                try
-                {
-                    if (p != null && !p.HasExited)
-                    {
-                        p.Kill();
-                        Interlocked.Exchange(ref killed, 1);
-                    }
-                }
-                catch (InvalidOperationException) { /* 已退出 */ }
-                catch (Win32Exception) { /* 已退出（J2） */ }
-            };
+                var stdoutMs = new MemoryStream();
+                var stderrMs = new MemoryStream();
+                var stdoutTask = p.StandardOutput.BaseStream.CopyToAsync(stdoutMs);
+                var stderrTask = p.StandardError.BaseStream.CopyToAsync(stderrMs);
 
-            using (ct.Register(tryKill))
-            {
-                // 4. 等待 net48 无 WaitForExitAsync；Task.Run 只等进程，不写 ConversionJob
-                await Task.Run(() =>
+                int killed = 0;
+                Action tryKill = () =>
                 {
-                    while (!p.WaitForExit(200))
+                    try
                     {
-                        if (Volatile.Read(ref killed) != 0)
+                        if (p != null && !p.HasExited)
                         {
-                            // kill 后进程卡住：WaitForExit(3000) 封顶，不二次 Kill
-                            p.WaitForExit(3000);
-                            break;
+                            p.Kill();
+                            Interlocked.Exchange(ref killed, 1);
                         }
                     }
-                });
+                    catch (InvalidOperationException) { }
+                    catch (Win32Exception) { }
+                };
+
+                using (ct.Register(tryKill))
+                {
+                    await Task.Run(() =>
+                    {
+                        while (!p.WaitForExit(200))
+                        {
+                            if (Volatile.Read(ref killed) != 0)
+                            {
+                                p.WaitForExit(3000);
+                                break;
+                            }
+                        }
+                    });
+                }
+
+                bool wasKilled = Volatile.Read(ref killed) != 0;
+
+                bool exited = true;
+                try { exited = p.HasExited; }
+                catch (InvalidOperationException) { }
+                if (wasKilled && !exited)
+                {
+                    try { p.Dispose(); }
+                    catch { }
+                }
+
+                try { await Task.WhenAll(stdoutTask, stderrTask); }
+                catch { }
+
+                var stdoutText = new UTF8Encoding(false).GetString(stdoutMs.ToArray());
+                var stderrText = new UTF8Encoding(false).GetString(stderrMs.ToArray());
+
+                int? exitCode = null;
+                if (!wasKilled)
+                {
+                    try { exitCode = p.ExitCode; }
+                    catch (InvalidOperationException) { }
+                }
+
+                return new ProcessRun(wasKilled, exitCode, stdoutText, stderrText);
             }
-
-            bool wasKilled = Volatile.Read(ref killed) != 0;
-
-            // 4b.（I1）Kill 路径终结：3s 封顶后若仍 !HasExited，p.Dispose() 关管道句柄，
-            // 使 CopyToAsync 任务 fault 完成；否则第 5 步 drain await 会永久挂起。
-            bool exited = true;
-            try { exited = p.HasExited; }
-            catch (InvalidOperationException) { }
-            if (wasKilled && !exited)
+            finally
             {
                 try { p.Dispose(); }
-                catch { /* 忽略 */ }
+                catch { }
             }
-
-            // 5. 排空结束（I1：吞异常——kill 路径管道可能已被 Dispose）
-            try { await Task.WhenAll(stdoutTask, stderrTask); }
-            catch { /* 忽略 */ }
-
-            // 6. UTF-8 解码（conversion 与 -V 相同）；kill 路径不解析 stderr 警告
-            var stdoutText = new UTF8Encoding(false).GetString(stdoutMs.ToArray());
-            var stderrText = new UTF8Encoding(false).GetString(stderrMs.ToArray());
-
-            int? exitCode = null;
-            if (!wasKilled)
-            {
-                try { exitCode = p.ExitCode; }
-                catch (InvalidOperationException) { }
-            }
-
-            return new ProcessRun(wasKilled, exitCode, stdoutText, stderrText);
         }
 
         private sealed class ProcessRun

@@ -7,7 +7,7 @@ namespace OfdPipe.Gui
 {
     internal static class Program
     {
-        // J10：静态类字段持有 Mutex，防止 Release 优化在 Application.Run 期间被提前 GC 回收。
+        // 静态字段持有 Mutex，防止 Application.Run 期间被 GC 提前回收。
         private static Mutex _appMutex;
 
         /// <summary>同步 STA 入口：探测 CLI → 单实例 → Application.Run。</summary>

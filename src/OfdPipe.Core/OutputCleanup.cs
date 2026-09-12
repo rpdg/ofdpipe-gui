@@ -5,8 +5,7 @@ using System.Threading;
 namespace OfdPipe.Core
 {
     /// <summary>
-    /// K20 / J5：取消 Kill 后删除不完整输出。纯函数 ShouldDeleteOutput 供单测。
-    /// 任何 true 条件（新出现 / 时间戳变 / 大小变）都判定为产生脏输出并删除。
+    /// 取消 Kill 后是否删除目标 PDF。时间戳或大小任一改变都视为脏输出（FAT32 时间戳精度仅 2 秒）。
     /// </summary>
     public static class OutputCleanup
     {

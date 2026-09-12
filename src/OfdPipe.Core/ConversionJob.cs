@@ -103,20 +103,21 @@ namespace OfdPipe.Core
         }
 
         /// <summary>
-        /// 清空全部结果字段（重试 / 进入 Running 前），保留 Id / SourcePath。
-        /// OutputPath 由下一次 OutputPathResolver.Apply 决定，此处不动。
+        /// 清空结果字段（重试 / 进入 Running 前），保留 Id / SourcePath / OutputPath。
+        /// 一次 PropertyChanged("")，避免连发 8 次网格刷新。
         /// </summary>
         public void ClearResultFields()
         {
-            WarningCount = 0;
-            WarningGroups = new List<WarningGroup>();
-            Fonts = new List<FontRecord>();
-            ErrorText = null;
-            Message = null;
-            PageCount = null;
-            ElapsedMs = null;
-            ExitClass = null;
-            ProcessExitCode = null;
+            _warningCount = 0;
+            _warningGroups = new List<WarningGroup>();
+            _fonts = new List<FontRecord>();
+            _errorText = null;
+            _message = null;
+            _pageCount = null;
+            _elapsedMs = null;
+            _exitClass = null;
+            _processExitCode = null;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
         }
 
         private void SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)

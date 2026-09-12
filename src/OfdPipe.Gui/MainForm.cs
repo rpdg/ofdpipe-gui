@@ -17,8 +17,8 @@ namespace OfdPipe.Gui
         private readonly ConversionSession _session;
         private readonly BindingList<ConversionJob> _binding = new BindingList<ConversionJob>();
 
-        private CancellationTokenSource _cts;      // 单轮 CTS（I3）
-        private List<Guid> _runIds = new List<Guid>(); // 本轮快照
+        private CancellationTokenSource _cts;
+        private List<Guid> _runIds = new List<Guid>();
 
         private bool _forceClose;
         private bool _closing;
@@ -32,7 +32,6 @@ namespace OfdPipe.Gui
             ConfigureGrid();
             ConfigureDnd();
 
-            // 引擎冻结后固定界面差异（N2）
             _lblVersion.Text = _detected.ProductName;
             SetEngineUIFeatures();
 
@@ -44,7 +43,6 @@ namespace OfdPipe.Gui
 
         private void SetEngineUIFeatures()
         {
-            // 字体区仅标准引擎显示（N2/M7）
             _lblFontsTitle.Visible = _detected.Engine == CliEngine.Standard;
             _lblFonts.Visible = _detected.Engine == CliEngine.Standard;
         }
@@ -112,7 +110,6 @@ namespace OfdPipe.Gui
 
         private void ConfigureContextMenu()
         {
-            // 右键菜单（PR3 / I5 / L3）：构建于 Designer 引用的 ContextMenuStrip
             var menu = _gridMenu;
             if (menu == null) return;
             menu.Items.Clear();
@@ -143,7 +140,7 @@ namespace OfdPipe.Gui
                 if (job == null || running) { e.Cancel = true; return; }
 
                 openPdf.Enabled = CanOpenPdf(job);
-                openFolder.Enabled = !string.IsNullOrEmpty(job.OutputPath);
+                openFolder.Enabled = CanOpenFolder(job);
                 reconvert.Enabled = IsTerminal(job.Status);
                 copyError.Enabled = !string.IsNullOrEmpty(job.ErrorText);
             };
@@ -151,7 +148,6 @@ namespace OfdPipe.Gui
 
         private async void OnShown(object sender, EventArgs e)
         {
-            // K15：best-effort 版本探测，不 Wait，永不阻止启动
             var runner = new OfdPipeProcessRunner();
             string version = null;
             try
@@ -230,7 +226,6 @@ namespace OfdPipe.Gui
 
         private void OnStartClick(object sender, EventArgs e)
         {
-            // G1：首行同步禁用运行内控件，不等 IsRunning 生效
             UpdateCommands(true);
 
             var options = new ConversionOptions
@@ -253,7 +248,6 @@ namespace OfdPipe.Gui
                         UpdateCommands(false); // 恢复被 runningHint 禁用的控件
                         return;
                     }
-                    // K19：GetFullPath + CreateDirectory 失败 → MessageBox，不启动，不改行状态
                     options.FlattenDirectory = Path.GetFullPath(dir);
                     Directory.CreateDirectory(options.FlattenDirectory);
                 }
@@ -294,7 +288,6 @@ namespace OfdPipe.Gui
 
         private void OnCancelClick(object sender, EventArgs e)
         {
-            // L1：与 FormClosing 同等风险确认；确认时不禁用整个窗体
             var r = MessageBox.Show(this,
                 "正在转换。取消将中止当前文件。若正在覆盖已有 PDF，原文件可能已损坏且无法恢复。确定取消？",
                 "OfdPipe.Gui", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
@@ -306,10 +299,19 @@ namespace OfdPipe.Gui
         private void OnRetryClick(object sender, EventArgs e)
         {
             if (_session.IsRunning) return;
-            foreach (var j in _binding.Where(j => j.Status == JobStatus.Failed || j.Status == JobStatus.Cancelled))
+            _binding.RaiseListChangedEvents = false;
+            try
             {
-                j.ClearResultFields();
-                j.Status = JobStatus.Pending;
+                foreach (var j in _binding.Where(j => j.Status == JobStatus.Failed || j.Status == JobStatus.Cancelled))
+                {
+                    j.ClearResultFields();
+                    j.Status = JobStatus.Pending;
+                }
+            }
+            finally
+            {
+                _binding.RaiseListChangedEvents = true;
+                _binding.ResetBindings();
             }
             UpdateCommands();
         }
@@ -320,11 +322,20 @@ namespace OfdPipe.Gui
                 .Cast<DataGridViewRow>()
                 .Select(r => r.DataBoundItem as ConversionJob)
                 .Where(j => j != null);
-            foreach (var j in jobs)
+            _binding.RaiseListChangedEvents = false;
+            try
             {
-                if (!IsTerminal(j.Status)) continue;
-                j.ClearResultFields();
-                j.Status = JobStatus.Pending;
+                foreach (var j in jobs)
+                {
+                    if (!IsTerminal(j.Status)) continue;
+                    j.ClearResultFields();
+                    j.Status = JobStatus.Pending;
+                }
+            }
+            finally
+            {
+                _binding.RaiseListChangedEvents = true;
+                _binding.ResetBindings();
             }
             UpdateCommands();
         }
@@ -342,7 +353,7 @@ namespace OfdPipe.Gui
                 catch { continue; }
 
                 if (!string.Equals(Path.GetExtension(full), ".ofd", StringComparison.OrdinalIgnoreCase)) continue;
-                if (!existing.Add(full)) continue; // 去重：静默跳过
+                if (!existing.Add(full)) continue;
                 _binding.Add(new ConversionJob(Guid.NewGuid(), full));
             }
             UpdateCommands();
@@ -364,7 +375,6 @@ namespace OfdPipe.Gui
 
             if (files.Length == 0)
             {
-                // I11：状态栏提示，不弹模态
                 _lblFooter.Text = "该文件夹中没有 .ofd 文件";
                 return;
             }
@@ -380,7 +390,7 @@ namespace OfdPipe.Gui
 
         private void OnDragDrop(object sender, DragEventArgs e)
         {
-            if (_session.IsRunning) return; // H2：运行期拖放守卫
+            if (_session.IsRunning) return;
             if (!(e.Data.GetData(DataFormats.FileDrop) is string[] paths)) return;
 
             foreach (var path in paths)
@@ -406,10 +416,9 @@ namespace OfdPipe.Gui
         private void OpenSelectedFolder()
         {
             var job = CurrentJob;
-            if (job == null || string.IsNullOrEmpty(job.OutputPath)) return;
+            if (job == null || !CanOpenFolder(job)) return;
             var output = job.OutputPath;
 
-            // L3：对规划的输出 PDF 执行 explorer /select（文件可不存在）
             try
             {
                 var parent = Path.GetDirectoryName(output);
@@ -442,7 +451,6 @@ namespace OfdPipe.Gui
 
         private void TryOpenPdf(string path)
         {
-            // 仅 .pdf 的规划路径；双击/右键可用（J7）
             if (string.IsNullOrEmpty(path)) return;
             if (!string.Equals(Path.GetExtension(path), ".pdf", StringComparison.OrdinalIgnoreCase)) return;
             if (!File.Exists(path)) return;
@@ -478,7 +486,7 @@ namespace OfdPipe.Gui
                         e.Value = ms + " ms";
                         e.FormattingApplied = true;
                     }
-                    else e.Value = string.Empty; // null → 空白（L2）
+                    else e.Value = string.Empty;
                     break;
                 case "colPage":
                     if (e.Value == null) { e.Value = string.Empty; e.FormattingApplied = true; }
@@ -491,6 +499,11 @@ namespace OfdPipe.Gui
         private void OnGridCellMouseDown(object sender, DataGridViewCellMouseEventArgs e)
         {
             if (e.Button != MouseButtons.Right || e.RowIndex < 0) return;
+            var col = e.ColumnIndex >= 0 ? e.ColumnIndex : 0;
+            if (col >= _grid.Columns.Count) col = 0;
+            var cell = _grid.Rows[e.RowIndex].Cells[col];
+            if (cell.Visible)
+                _grid.CurrentCell = cell;
             _grid.ClearSelection();
             _grid.Rows[e.RowIndex].Selected = true;
         }
@@ -521,10 +534,21 @@ namespace OfdPipe.Gui
                 case JobStatus.Succeeded:
                 case JobStatus.SucceededWithWarnings:
                 case JobStatus.Skipped:
-                    return true;
+                    break;
                 default:
                     return false;
             }
+            var path = job.OutputPath;
+            if (string.IsNullOrEmpty(path)) return false;
+            if (!string.Equals(Path.GetExtension(path), ".pdf", StringComparison.OrdinalIgnoreCase)) return false;
+            return File.Exists(path);
+        }
+
+        private static bool CanOpenFolder(ConversionJob job)
+        {
+            if (job == null || string.IsNullOrEmpty(job.OutputPath)) return false;
+            var parent = Path.GetDirectoryName(job.OutputPath);
+            return !string.IsNullOrEmpty(parent) && Directory.Exists(parent);
         }
 
         private static bool IsTerminal(JobStatus st) =>
@@ -648,12 +672,10 @@ namespace OfdPipe.Gui
             }
         }
 
-        // ——— FormClosing（PR2 必做） ———
-
         private async void OnFormClosing(object sender, FormClosingEventArgs e)
         {
             if (_forceClose) return;
-            if (_closing) { e.Cancel = true; return; } // I4：等待期第二次关闭直接挡回
+            if (_closing) { e.Cancel = true; return; }
             if (!_session.IsRunning) return;
 
             var r = MessageBox.Show(this,
@@ -662,11 +684,10 @@ namespace OfdPipe.Gui
             if (r != DialogResult.Yes) { e.Cancel = true; return; }
 
             e.Cancel = true;
-            this.Enabled = false;  // G2：先禁用整个 UI
+            this.Enabled = false;
             _closing = true;
             _cts?.Cancel();
 
-            // J3：Delay(50) 退避，禁止 Task.Yield()（单核 100%）
             while (_session.IsRunning)
                 await Task.Delay(50);
 
