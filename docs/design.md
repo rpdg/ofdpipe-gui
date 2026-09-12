@@ -2,22 +2,22 @@
 
 | 字段 | 值 |
 |------|-----|
-| 标题 | OfdPipe GUI：面向 `ofdpipe` CLI 的 WinForms 批处理外壳 |
+| 标题 | OfdPipe GUI：面向 `ofdpipe-mini` CLI 的 WinForms 批处理外壳 |
 | 作者 | OfdPipe GUI design |
 | 日期 | 2026-09-11 |
 | 状态 | Draft |
-| 修订 | 2026-09-11 评审修订（round 1 Issues 1–21；round 2 flatten 全路径 / glob Exclude / Kill-during-wait / TryGetVersionAsync / FormClosing / stdio 顺序）；2026-09-11 grill-with-docs 追加（R1：G1–G5；R2：H1–H3；R3：I1–I11）；2026-09-11 深度推理评审追加（R4：J1–J10，见「深度推理评审补记」）；2026-09-11 grill-with-docs R5 追加（L1–L5，见文末「grill-with-docs R5 评审补记」） |
-| 产品决策冻结 | grilling 2026-09-11（本文不重开已锁决策） |
-| 目标 CLI | `ofdpipe 0.1.0-beta.2`（x64 console，self-contained） |
-| 仓库现状 | 绿场：仅 `ofdpipe.exe` + `sample.ofd`，无 `.sln` / 无 C# 代码 |
+| 修订 | 2026-09-11 评审修订（round 1 Issues 1–21；round 2 flatten 全路径 / glob Exclude / Kill-during-wait / TryGetVersionAsync / FormClosing / stdio 顺序）；2026-09-11 grill-with-docs 追加（R1：G1–G5；R2：H1–H3；R3：I1–I11）；2026-09-11 深度推理评审追加（R4：J1–J10）；2026-09-11 grill-with-docs R5 追加（L1–L5）；2026-09-11 **V1 引擎改为 `ofdpipe-mini`**（M1–M10，见文末「ofdpipe-mini 适配补记」） |
+| 产品决策冻结 | grilling 2026-09-11；CLI 契约以 mini 补记为准（取代 K5/K6/K8/K9 的 JSON 路径） |
+| 目标 CLI | `ofdpipe-mini 0.1.0-beta.2`（x64 console，self-contained；用法仅 `<input.ofd> [output.pdf]`） |
+| 仓库现状 | 绿场：`ofdpipe-mini.exe` + `sample.ofd`（仓库内可另有全量 `ofdpipe.exe`，**V1 不调用、不分发**），无 `.sln` / 无 C# 代码 |
 
 ---
 
 ## 概述
 
-`ofdpipe` 已能把 OFD 转为 PDF，但作为 console 子系统程序，批量选文件、看每条结果、处理 100+ 条 `MissingResource` 警告都不适合给非命令行用户。本设计在 **不重写 OFD 解析** 的前提下，做一个 .NET Framework 4.8 / WinForms / **x64** 的作业列表 + 进程监督器：GUI 拥有显式文件清单，对每个输入 **串行启动一个** `ofdpipe.exe` 进程，用 `--report` JSON（而非 stderr 洪水）更新行状态。
+`ofdpipe-mini` 已能把 OFD 转为 PDF，但作为 console 子系统程序，批量选文件、看每条结果、处理 100+ 条 `MissingResource` 警告都不适合给非命令行用户。本设计在 **不重写 OFD 解析** 的前提下，做一个 .NET Framework 4.8 / WinForms / **x64** 的作业列表 + 进程监督器：GUI 拥有显式文件清单，对每个输入 **串行启动一个** `ofdpipe-mini.exe` 进程，用 **exit code + stderr 警告行**（折叠，不铺 162 行）更新行状态。V1 **不**调用全量 `ofdpipe.exe`，**不**使用 `--report` JSON。
 
-分发形态为文件夹 xcopy（无安装器、无 ClickOnce），**锁定两文件**：`OfdPipe.Gui.exe` + 同目录 `ofdpipe.exe`。`OfdPipe.Gui.exe.config` 是 net48 的可接受附加税，可列入 zip。**不**分发 `OfdPipe.Core.dll`。运行时不捆绑 .NET。.NET Framework 4.8 视为 OS 前置条件。GUI 启动时若同目录缺少 `ofdpipe.exe`，弹错误并退出。
+分发形态为文件夹 xcopy（无安装器、无 ClickOnce），**锁定两文件**：`OfdPipe.Gui.exe` + 同目录 `ofdpipe-mini.exe`。`OfdPipe.Gui.exe.config` 是 net48 的可接受附加税，可列入 zip。**不**分发 `OfdPipe.Core.dll`。运行时不捆绑 .NET。.NET Framework 4.8 视为 OS 前置条件。GUI 启动时若同目录缺少 `ofdpipe-mini.exe`，弹错误并退出。
 
 ---
 
@@ -47,7 +47,7 @@
 1. Console 窗口 + 每文件上百行 Warning，无法扫读批次。
 2. 用户要从 **多个文件夹** 挑任意文件，不能把「ofdpipe 目录模式」当主路径（那需要把文件汇到一棵临时树）。
 3. 需要看得见的每行状态、可取消、可重试失败项、双击打开 PDF。
-4. 同事间分发必须简单：拷文件夹即可，不能依赖安装器或 PATH；zip 内托管侧只有 `OfdPipe.Gui.exe`（+ `.config`）和 `ofdpipe.exe`。
+4. 同事间分发必须简单：拷文件夹即可，不能依赖安装器或 PATH；zip 内托管侧只有 `OfdPipe.Gui.exe`（+ `.config`）和 `ofdpipe-mini.exe`。
 
 ---
 
@@ -56,15 +56,15 @@
 ### 目标（V1）
 
 - 中文 WinForms 界面：添加文件 / 添加文件夹（默认非递归）/ 拖放 `.ofd` / 移除 / 清空。
-- GUI 拥有显式作业列表；**每个输入文件一个 ofdpipe 进程**；并发 = 1（串行）。
-- 默认 sidecar 输出：`foo.ofd` → 同目录 `foo.pdf`。可选：全部输出到指定目录（flatten）。
-- 复选框「跳过已存在 PDF」→ `--skip-existing`。默认覆盖（原地覆盖；见 K23 取消数据丢失）。
-- 行内结果：状态、源路径、输出路径、页数、耗时、警告数、说明。选中行详情：错误原文、按 kind 去重的警告摘要、字体列表。
+- GUI 拥有显式作业列表；**每个输入文件一个 ofdpipe-mini 进程**；并发 = 1（串行）。
+- 默认 sidecar 输出：`foo.ofd` → 同目录 `foo.pdf`。可选：全部输出到指定目录（flatten）。GUI **始终**向 CLI 传输出路径。
+- 复选框「跳过已存在 PDF」→ GUI 在启动进程前 `File.Exists(OutputPath)`，命中则 `Skipped`、不调 CLI。默认覆盖（见 K23）。
+- 行内结果：状态、源路径、输出路径、页数（V1 恒空白）、耗时（GUI 掐表）、警告数、说明。选中行详情：错误原文、按 kind 去重的 stderr 警告摘要。无字体列表（mini 不输出 fonts）。
 - 状态机：`Pending → Running → Succeeded | SucceededWithWarnings | Skipped | Failed | Cancelled`。
 - 双击成功行（含成功(警告)）用系统默认程序打开 PDF。
-- 启动只认 **GUI exe 同目录** 的 `ofdpipe.exe`；缺失则报错退出。
+- 启动只认 **GUI exe 同目录** 的 `ofdpipe-mini.exe`；缺失则报错退出。
 - 平台 **x64 only**；目标批次规模为数十到低几百个文件。
-- 分发：`OfdPipe.Gui.exe` + `ofdpipe.exe`（+ net48 的 `.config`）。不分发第二托管 DLL。
+- 分发：`OfdPipe.Gui.exe` + `ofdpipe-mini.exe`（+ net48 的 `.config`）。不分发第二托管 DLL，不分发全量 `ofdpipe.exe`。
 
 ### 非目标（V1）
 
@@ -86,39 +86,39 @@
 
 ## Key Decisions
 
-产品决策来自 2026-09-11 grilling，工程缺省由本文一次性拍板。实现时按此表执行，不再询问。
+产品决策来自 2026-09-11 grilling，工程缺省由本文一次性拍板。实现时按此表执行，不再询问。**CLI 引擎以文末「ofdpipe-mini 适配补记」为准**：下表已按 M1–M10 改写被取代的行（原 JSON/`ofdpipe.exe` 路径不要再抄）。
 
 | # | 决策 | 理由 |
 |---|------|------|
-| K1 | 技术栈：.NET Framework 4.8 + C# WinForms，**x64 only**（`PlatformTarget=x64`，禁止 Prefer32Bit） | `ofdpipe.exe` 为 x64 console；32-bit 进程无法启动它。Win10/11 x64 普遍已有 4.8。 |
+| K1 | 技术栈：.NET Framework 4.8 + C# WinForms，**x64 only**（`PlatformTarget=x64`，禁止 Prefer32Bit） | `ofdpipe-mini.exe` 为 x64 console；32-bit 进程无法启动它。Win10/11 x64 普遍已有 4.8。 |
 | K2 | 无安装器 / 无 ClickOnce；xcopy 文件夹 | 与「拷给同事即用」一致；4.8 缺失时接受 OS 失败对话框。 |
-| K3 | `ofdpipe.exe` **仅** 与 GUI 同目录。缺失 → `MessageBox` + 退出。不浏览、不搜 PATH、不持久化 CLI 路径 | 避免「设置里指到错误二进制」；漏拷 exe 时快速失败。 |
-| K4 | 一文件一进程，并发 1。主路径 **不用** ofdpipe 目录模式 | 作业列表可跨盘、跨文件夹；目录模式需要 staging 树，复杂且改变用户路径语义。 |
-| K5 | 调用：`ofdpipe --quiet --report <temp.json> "<in.ofd>" "<out.pdf>"`，需要时加 `--skip-existing`。`UseShellExecute=false`，`CreateNoWindow=true`，重定向 stdout/stderr | 避免黑框闪烁；结构化结果走 JSON，不靠 162 行 stderr。`-V` 探测必须复用同一组 flags。 |
-| K6 | **成功解析 JSON 后以 item 为真相**，不以进程 exit code 决定成功/警告/跳过。`exit_class=="skipped"` → `Skipped`（即使 `ok==true`）。`ok==true` 且 `warning_count>0` → `SucceededWithWarnings`。`ok==true` 且 `warning_count==0` → `Succeeded`。exit code 只用于「无 JSON / 无法解析」的 fallback。`sample.ofd` 为警告分支夹具 | grilling 要的是「有警告仍成功但标成成功(警告)」；skip 的 JSON `ok=true`，必须先看 `exit_class`。与 `--strict` 无关（V1 无该开关）。 |
+| K3 | `ofdpipe-mini.exe` **仅** 与 GUI 同目录。缺失 → `MessageBox` + 退出。不浏览、不搜 PATH、不持久化 CLI 路径。**不**把 `ofdpipe.exe` 当启动条件 | 避免「设置里指到错误二进制」；漏拷 exe 时快速失败。mini 实测不接受任何 option。 |
+| K4 | 一文件一进程，并发 1。主路径 **不用** 目录模式（mini 也没有目录模式） | 作业列表可跨盘、跨文件夹。 |
+| K5 | 调用：**仅** `ofdpipe-mini "<in.ofd>" "<out.pdf>"`（始终传输出，不用缺省同目录）。禁止 `--quiet` / `--report` / `--skip-existing` 及任何 option（mini 会 `unknown option`、exit 2）。`UseShellExecute=false`，`CreateNoWindow=true`，重定向 stdout/stderr。`-V` 探测复用同一组 **ProcessStartInfo flags**，参数仅为 `-V` | mini 无 flag；黑框仍靠 CreateNoWindow。结构化结果改为 stderr 折叠（K6/K12）。 |
+| K6 | **以 exit code + stderr 为真相**（无 JSON）。`Killed` → `Cancelled`。进程未启动 → `Failed`。exit 0 且 stderr 含 `warning [` 行 → `SucceededWithWarnings`。exit 0 且无 warning 行 → `Succeeded`。exit ≠ 0 → `Failed`（stderr 原文）。`Skipped` **不经 CLI**：Session 在 `ConvertAsync` 前若 `SkipExisting && File.Exists(OutputPath)` 则标跳过并 `continue`。`sample.ofd` 为警告分支夹具（162 行 stderr） | mini 无 `--report` / `--skip-existing`。grilling 要的「有警告仍成功但标成成功(警告)」改为数 warning 行。 |
 | K7 | 源码拆分 `src/OfdPipe.Core/`（无 WinForms 引用）与 `src/OfdPipe.Gui/`（WinExe，`AssemblyName=OfdPipe.Gui`）。**运行时只有一个托管 exe**。Gui **Compile-Link** Core 的 `.cs`，禁止 `ProjectReference` Core。**必须** `Exclude` Core 的 `obj\**\*.cs` 与 `bin\**\*.cs`。`OfdPipe.Core.csproj` 仅供测试/独立编译，其 DLL **不得** 进入 GUI 输出或 zip | 满足两文件 xcopy；不 Exclude 时 sln 先编 Core 再编 Gui 会把 `obj\*\AssemblyInfo.cs` 打进 WinExe（CS0579）。 |
-| K8 | JSON 用 **BCL `DataContractJsonSerializer` + 带 `[DataMember(Name=…)]` 的 DTO**。不引入 Newtonsoft.Json / System.Text.Json NuGet | xcopy 不额外带第三方 DLL；snake_case 字段用 `DataMember.Name` 对齐；`output: null` / 缺 `error` 用 `IsRequired=false`。 |
-| K9 | 临时报告：`%TEMP%\OfdPipeGui\report-<invocationGuid>.json`，`finally` 删除。进程结束后文件不存在 ⇒ `Failed`，说明用 stderr 原文 | 缺输入文件时 CLI 确实不写 report（已实测）。 |
+| K8 | V1 **不**解析 JSON，**不**引入 DCJS / Newtonsoft / System.Text.Json。警告折叠为纯字符串扫描 | mini 无 `--report`；xcopy 仍零第三方 DLL。 |
+| K9 | V1 **不**写 `%TEMP%` report JSON。失败说明只用 stderr 原文 | mini 从不写 report；删掉 temp 生命周期。 |
 | K10 | 取消必须能打断正在跑的 ofdpipe：`Start` 并启动 stdout/stderr `CopyToAsync` 之后、`WaitForExit` **之前**，`cancellationToken.Register(() => TryKill(p))`。`result.Killed=true` **仅当** 该回调对仍存活的进程真正调用了 `Kill`。未启动的后续行保持 `Pending`。进程已自行退出则按 JSON/stderr 映射，即使此后 ct 被设。`TryKill`：`!HasExited` 才 `Kill`，吞 `InvalidOperationException` | net48 的 `WaitForExit` 不会因 ct 自行返回；Kill 必须与等待并发，不能排在退出之后。 |
 | K11 | Flatten 重名：先 `stem.pdf`，冲突则 `{parent}_{stem}.pdf`，再 `{parent}_{stem}_{n}.pdf`（n 从 2）。**`used` 只存完整路径**（OrdinalIgnoreCase）：种子 `GetFullPath(nonPending.OutputPath)`；候选 `full = GetFullPath(Combine(outDir, candidate))`，`used.Contains(full)` 则跳过，否则 `Add` 并赋 `OutputPath = full` | 裸文件名与全路径不是同一 key；混用则「非 Pending 种子」保护不住已成功的 `D:\pdfs\foo.pdf`。 |
-| K12 | stderr/stdout：按固定顺序排空管道（见进程启动契约编号步骤），UTF-8 解码。V1 **不做** GBK 回退。结构化字段只信 `--report` JSON（UTF-8 无 BOM） | 先 `WaitForExit` 再读会在管道满时死锁；`BeginErrorReadLine` 会丢掉原字节。 |
+| K12 | stderr/stdout：按固定顺序排空管道（编号步骤 1–6），UTF-8 解码。V1 **不做** GBK 回退。警告折叠只信 stderr 行 `warning [Kind]: message`（`sample.ofd` 实测 162 行 / ~13 KiB）。**禁止** WaitForExit 后再读管道 | mini **不能** `--quiet`；管道满死锁风险比全量 ofdpipe+quiet 更高。 |
 | K13 | 网格：`DataGridView` + `BindingList<ConversionJob>`，`AutoGenerateColumns=false`。`Progress<T>` 必须在 STA/UI 线程构造。`RunAsync` 从 UI `async` 处理器 `await`，**禁止** `ConfigureAwait(false)`，**禁止** `Task.Run(session.RunAsync)`。Runner **只返回** `FileConversionResult`，**不得** 在 `Task.Run` 里改 `ConversionJob` | `BindingList` 跨线程 `PropertyChanged` 会抛 `InvalidOperationException`。 |
 | K14 | V1 **不** 写 AppData 设置。每次启动：sidecar、不跳过、输出目录为空 | 工具以 xcopy 为主，避免「U 盘拷走后仍读本机 AppData」；体积与测试面更小。 |
-| K15 | 启动：(1) 同目录找 `ofdpipe.exe`；(2) 没有就退出；(3) `TryGetVersionAsync` 为 best-effort，**禁止**在 UI 线程同步 `Wait`。PR3 `Shown` 启动该 Task，完成后才写状态栏。K5 同款 flags，读 stdout；超时 3s 则 `TryKill`。失败/空串显示「版本未知」，不退出 | `-V` 若在 `Shown` 里同步等，STA 会冻最多 3s，与转换路径的「不在 UI 等待进程」矛盾。 |
+| K15 | 启动：(1) 同目录找 `ofdpipe-mini.exe`；(2) 没有就退出；(3) `TryGetVersionAsync` 为 best-effort，**禁止**在 UI 线程同步 `Wait`。PR3 `Shown` 启动该 Task，完成后才写状态栏。PSI flags 同 K5，参数 `-V`，读 stdout；超时 3s 则 `TryKill`。失败/空串显示「版本未知」，不退出。L5 比较串为 `ofdpipe-mini {ExpectedCliVersion}` | 实测 stdout `ofdpipe-mini 0.1.0-beta.2`。 |
 | K16 | 无日志服务。结果在网格。可选「复制错误到剪贴板」。GUI 未处理异常：Start 处理器 `try/catch` → `MessageBox`；其余走 WinForms 默认 | V1 范围。 |
-| K17 | 测试：`tests/OfdPipe.Core.Tests` 引用 **测试专用** `OfdPipe.Core` classlib（或 Link 同一批 `.cs`）。CI 不要求存在 `ofdpipe.exe`。Gui PostBuild 拷贝 CLI 必须 `Condition="Exists(...)"`。`sample.ofd` 仅手测 | 绿场无 CI；解析器/路径/取消调度仍可无二进制回归。 |
+| K17 | 测试：`tests/OfdPipe.Core.Tests` 引用 **测试专用** `OfdPipe.Core` classlib（或 Link 同一批 `.cs`）。CI 不要求存在 `ofdpipe-mini.exe`。Gui PostBuild 拷贝 CLI 必须 `Condition="Exists(...)"` 且源文件为仓库根 `ofdpipe-mini.exe`。`sample.ofd` 仅手测 | 绿场无 CI；路径/取消/stderr 折叠仍可无二进制回归。 |
 | K18 | 重试：按钮「重试失败」把 `Failed` **和** `Cancelled` 置回 `Pending`，并 **清零结果字段**。进入 `Running` 时再清一次。已成功/跳过不动 | 否则网格会残留 162 警告和旧说明。 |
 | K19 | 始终向 CLI 传 **绝对路径**。Flatten 时 GUI 先 `Directory.CreateDirectory(outDir)`。开始按钮：Sidecar，或 Flatten 且目录框非空。`GetFullPath`/`CreateDirectory` 失败 → `MessageBox`，**不**启动 Session，**不**把各行标 Failed | 单文件模式 CLI 不会创建缺失父目录（已实测）。空目录框会让 `GetFullPath("")` 抛异常。 |
 | K20 | 取消删 PDF：启动前记录 `exists + LastWriteTimeUtc + FileLength`（J5）；Kill 后若文件新出现、时间戳变了或大小变了，则删该 `.pdf`。纯函数 `ShouldDeleteOutput` 供单测 | 避免留下半截 PDF；未改动的已有文件不删；FAT32 2s 时间戳精度靠大小兜底。 |
 | K21 | SDK-style `net48` csproj；**无条件** `PlatformTarget=x64` + `Prefer32Bit=false`。发布用 `dotnet build src/OfdPipe.Gui/OfdPipe.Gui.csproj -c Release`，zip `bin\Release\net48\`。**不要**依赖 `/p:Platform=x64`（SDK sln 常为 AnyCPU，会指错输出目录） | Prefer32Bit 陷阱真实；`PlatformTarget` 才是 x64 的来源。 |
-| K22 | zip 内容：`OfdPipe.Gui.exe`、`OfdPipe.Gui.exe.config`、`ofdpipe.exe`。`sample.ofd` 仅开发/手测。手测 `corflags` 或 `dumpbin /headers`：GUI 为 x64，非 32BITREQ | 锁定两文件 xcopy；`.config` 为 net48 sku 声明。 |
-| K23 | **V1 接受原地覆盖的数据丢失**：默认覆盖时 ofdpipe 直接截断目标 PDF；用户中途取消后 K20 会删掉已改写的文件，**原 PDF 内容无法恢复**。V1 不做 temp-then-replace。要保留已有 PDF 必须勾选「跳过已存在 PDF」 | temp 输出会让 `--skip-existing` 检查临时路径而非最终路径，改变产品语义。 |
+| K22 | zip 内容：`OfdPipe.Gui.exe`、`OfdPipe.Gui.exe.config`、`ofdpipe-mini.exe`。**不分发** `ofdpipe.exe`。`sample.ofd` 仅开发/手测。手测 `corflags` 或 `dumpbin /headers`：GUI 为 x64，非 32BITREQ | 锁定两文件 xcopy；mini ~1.9 MiB vs 全量 ~22 MiB。 |
+| K23 | **V1 接受原地覆盖的数据丢失**：默认覆盖时 mini 直接写目标 PDF；用户中途取消后 K20 会删掉已改写的文件，**原 PDF 内容无法恢复**。V1 不做 temp-then-replace。要保留已有 PDF 必须勾选「跳过已存在 PDF」（由 **GUI** `File.Exists` 实现，不传 CLI flag） | mini 无 `--skip-existing`；语义保持「勾选则不启动进程」。 |
 
 ---
 
 ## 总体设计
 
-GUI 是 **作业列表 + 进程监督器**，不是 OFD 解析器。所有页面栅格、字体替换、印章/注释渲染都在 `ofdpipe.exe` 内完成。
+GUI 是 **作业列表 + 进程监督器**，不是 OFD 解析器。所有页面栅格、字体替换、印章/注释渲染都在 `ofdpipe-mini.exe` 内完成。
 
 ### 组件关系
 
@@ -127,7 +127,7 @@ flowchart TB
   subgraph dist ["xcopy 目录（两文件 + net48 config）"]
     GuiExe["OfdPipe.Gui.exe<br/>WinForms x64<br/>Core 源码编入此 exe"]
     Cfg["OfdPipe.Gui.exe.config"]
-    Cli["ofdpipe.exe<br/>0.1.0-beta.2 x64 console"]
+    Cli["ofdpipe-mini.exe<br/>0.1.0-beta.2 x64 console"]
   end
 
   subgraph gui ["OfdPipe.Gui"]
@@ -141,7 +141,7 @@ flowchart TB
     Paths["OutputPathResolver"]
     Session["ConversionSession<br/>串行调度"]
     Runner["OfdPipeProcessRunner"]
-    Parser["ReportParser<br/>DataContractJsonSerializer"]
+    Parser["WarningParser<br/>stderr warning [Kind]"]
     Dto["Report DTO"]
   end
 
@@ -164,7 +164,8 @@ flowchart TB
 
 ```
 ofdpipe-gui/
-  ofdpipe.exe
+  ofdpipe-mini.exe
+  ofdpipe.exe              // 可选全量；V1 不调用、不分发
   sample.ofd
   OfdPipe.Gui.sln
   docs/design.md
@@ -179,20 +180,18 @@ ofdpipe-gui/
     OfdPipeLocator.cs
     OfdPipeProcessRunner.cs  // 含 TryGetVersionAsync
     ProcessArgumentBuilder.cs
-    ReportParser.cs
-    ReportDto.cs
+    WarningParser.cs         // stderr `warning [Kind]: message`
   src/OfdPipe.Gui/           // net48 WinExe, x64, AssemblyName=OfdPipe.Gui
     Program.cs
     MainForm.cs
     MainForm.Designer.cs
     app.manifest             // dpiAware
     app.config
-    OfdPipe.Gui.csproj       // Link Core *.cs；PostBuild 条件复制 ofdpipe.exe
+    OfdPipe.Gui.csproj       // Link Core *.cs；PostBuild 条件复制 ofdpipe-mini.exe
   tests/OfdPipe.Core.Tests/  // net48, x64, ProjectReference Core；不随 xcopy 分发
     fixtures/
-      report-success-warnings.json
-      report-skipped.json
-      report-error.json
+      stderr-success-warnings.txt
+      stderr-error-missing.txt
 ```
 
 `OfdPipe.Gui.csproj` **不得** `ProjectReference` Core（否则运行时需要 `OfdPipe.Core.dll`）。改为：
@@ -209,7 +208,7 @@ ofdpipe-gui/
 
 测试项目 `ProjectReference` `OfdPipe.Core.csproj`，得到的 `OfdPipe.Core.dll` 只出现在测试输出目录。若将 Core 类型标为 `internal`，在 Core 中加 `[assembly: InternalsVisibleTo("OfdPipe.Core.Tests")]`；默认按下文公开 API，不必 InternalsVisibleTo。
 
-Post-build 把仓库根的 `ofdpipe.exe`、`sample.ofd` 复制到 GUI `$(TargetDir)`，**仅当文件存在**（见构建节），保证本机 F5 能通过启动检查；CI/缺 exe 的 checkout 仍能编过 Gui。
+Post-build 把仓库根的 `ofdpipe-mini.exe`、`sample.ofd` 复制到 GUI `$(TargetDir)`，**仅当文件存在**（见构建节），保证本机 F5 能通过启动检查；CI/缺 exe 的 checkout 仍能编过 Gui。
 
 ### 主窗口布局
 
@@ -219,12 +218,12 @@ Post-build 把仓库根的 `ofdpipe.exe`、`sample.ofd` 复制到 GUI `$(TargetD
 +------------------------------------------------------------------+
 | [添加文件] [添加文件夹] [移除] [清空]                              |
 | 输出: ● 与源文件同目录  ○ 指定目录 [浏览…]   □ 跳过已存在 PDF     |
-| [开始] [取消] [重试失败]                    ofdpipe 0.1.0-beta.2  |
+| [开始] [取消] [重试失败]                    ofdpipe-mini 0.1.0-beta.2 |
 +------------------------------------------------------------------+
 | 状态 | 源 OFD | 输出 PDF | 页数 | 耗时 | 警告 | 说明               |
 | ... DataGridView ...                                              |
 +------------------------------------------------------------------+
-| 详情（选中行）：错误原文 / 警告摘要（kind + 次数） / 字体列表      |
+| 详情（选中行）：错误原文 / 警告摘要（kind + 次数）                 |
 +------------------------------------------------------------------+
 | 3/10  成功 2  成功(警告) 1  失败 1  跳过 0   [========>    ]      |
 +------------------------------------------------------------------+
@@ -275,7 +274,7 @@ sequenceDiagram
   participant S as ConversionSession
   participant P as OutputPathResolver
   participant R as OfdPipeProcessRunner
-  participant C as ofdpipe.exe
+  participant C as ofdpipe-mini.exe
   participant T as temp report.json
 
   User->>UI: 添加 .ofd / 开始
@@ -294,7 +293,7 @@ sequenceDiagram
       R->>R: OutputSnapshot(exists, LastWriteTimeUtc, FileLength)
       R->>T: 分配 %TEMP%\OfdPipeGui\report-guid.json
       R->>C: 1. Process.Start（CreateNoWindow + Redirect）
-      Note over C: --quiet --report temp.json<br/>[--skip-existing] in out
+      Note over C: ofdpipe-mini in.pdf out.pdf<br/>无 option
       R->>R: 2. CopyToAsync stdout + stderr → MemoryStream（此时尚未 WaitForExit）
       R->>R: 3. ct.Register(TryKill)  — Kill 与等待并发，不能排在退出之后
       par 等待与取消并发
@@ -346,39 +345,37 @@ stateDiagram-v2
 | `Failed` | 失败 |
 | `Cancelled` | 已取消 |
 
-**映射规则（实现必须按此表）。** 输入是 `FileConversionResult`，不是「ct 是否已取消」本身。
+**映射规则（实现必须按此表；mini 无 JSON）。** 输入是 `FileConversionResult` + Session 预检查，不是「ct 是否已取消」本身。
 
 | 条件（自上而下第一条命中） | 状态 | 说明列 |
 |---------------------------|------|--------|
+| Session 在启动进程前：`SkipExisting && File.Exists(OutputPath)` | `Skipped` | 输出已存在，已跳过（不调 CLI） |
 | `result.Killed == true`（本作业对 **尚未退出** 的进程调用了 `Kill`） | `Cancelled` | 已取消 |
 | 无法启动进程（Win32 异常，进程从未启动） | `Failed` | 异常 `Message`（不翻译） |
-| 进程已结束但 JSON 文件不存在或反序列化失败 | `Failed` | stderr 原文（可截断到 4 KiB 进网格说明，全文进详情） |
-| JSON `items[0].exit_class == "skipped"` | `Skipped` | 输出已存在，已跳过 |
-| JSON `ok==true` 且 `warning_count>0` | `SucceededWithWarnings` | 去重后的 kind 摘要，如 `MissingResource ×162` |
-| JSON `ok==true` 且 `warning_count==0` | `Succeeded` | （空或「完成」） |
-| 其他（`ok==false` / `exit_class=="error"`） | `Failed` | 优先 `items[0].error`，否则 stderr |
+| `ExitCode == 0` 且 stderr 含至少一行 `warning [` | `SucceededWithWarnings` | 去重后的 kind 摘要，如 `MissingResource ×162` |
+| `ExitCode == 0` 且无 warning 行 | `Succeeded` | （空或「完成」） |
+| 其他（`ExitCode != 0` 或无法取得 exit） | `Failed` | stderr 原文（网格截断 4 KiB，详情全文） |
 
-刻意 **不** 把「`ct.IsCancellationRequested`」或「进程 exit code」放在成功/跳过分支。`ct` 只通过 `Register(TryKill)` 在 **等待期间** 起作用；等待返回后再映射。若进程先退出、用户后点取消，`TryKill` 看到 `HasExited` 则不 Kill，`Killed=false`，仍按 JSON。
+刻意 **不** 把「`ct.IsCancellationRequested`」单独放进成功分支。`ct` 只通过 `Register(TryKill)` 在 **等待期间** 起作用。若进程先退出、用户后点取消，`Killed=false`，仍按 exit + stderr。
 
-注意：`--skip-existing` 的 JSON 里 **`ok` 为 `true`**。必须先看 `exit_class`，否则会误标成功。
-
-**标量列写入（grilling R5，L2）。** 网格 `null` 显示空白、不显示 0。skipped JSON 却显式带 `total_pages: 0` / `elapsed_ms: 0`——J6 的 `int?` 只解决「字段缺失」，不解决「JSON 写了 0」。Session 在 `JobStatusMapper.Map` 之后按**映射后的状态**写列，而不是按 JSON 原样拷贝：
+**标量列写入（L2 在 mini 下的落实）。** 网格 `null` 显示空白、不显示 0。mini 无页数字段。
 
 | 字段 | `Succeeded` / `SucceededWithWarnings` | `Skipped` / `Failed` / `Cancelled` |
 |------|--------------------------------------|-------------------------------------|
-| `PageCount` | JSON `total_pages`（仍为 null 则空白） | 保持 `null`（空白） |
-| `ElapsedMs` | JSON `elapsed_ms`（仍为 null 则空白） | 保持 `null`（空白） |
-| `WarningCount` | JSON `warning_count`（无则 0） | JSON `warning_count`（无则 0） |
+| `PageCount` | 保持 `null`（空白） | 保持 `null` |
+| `ElapsedMs` | Runner 内 `Stopwatch`（进程存活时长） | 保持 `null` |
+| `WarningCount` | 折叠后的 warning 行总数 | 0 |
 
-`sample.ofd` 期望：`SucceededWithWarnings`，页数 1，警告 162，三种字体均 `missing=false` / `source=System`。
+`sample.ofd` 期望：`SucceededWithWarnings`，页数空白，耗时有值，警告 162，三组 `MissingResource`（106+54+2），字体列表空。
 
 **取消调度（Session，可用假 `IOfdPipeRunner` 单测）：**
 
 - 只遍历开始时快照的 Pending 作业（或循环中每次取下一个仍为 Pending 的作业）。
 - 若在 `ConvertAsync` **之前** `ct` 已取消：`break`。当前作业保持 `Pending`，后面的也保持 `Pending`。
 - 若 runner 返回 `Killed=true`：当前 → `Cancelled`，然后 `break`（后面保持 Pending）。
-- **`ConvertAsync` 不得向外抛**（grilling R5，L4）：启动失败进 `StartException`，其它进 `ParseError` / stderr 字段。Session 每行 `try/finally`：若离开时 `Status` 仍为 `Running` → `Failed`，`Message`/`ErrorText` = 异常原文（不翻译），然后**继续**后续 Pending（与「行级 Win32 启动失败：该行 Failed，循环继续」一致）。禁止留下无法重试、无法移除的假「转换中」。
-- 假 runner 单测：4 个作业，job 2 阻塞直到 cancel → `Succeeded, Cancelled, Pending, Pending`；另测 job 2 抛异常 → `Succeeded, Failed, Succeeded, Succeeded`（后续不 break）。
+- **跳过预检查（M4）**：`ConvertAsync` **之前**，若 `options.SkipExisting && File.Exists(job.OutputPath)` → 该行 `Skipped`（`ClearResultFields` 后写说明），`progress.Report`，`continue`，不启动进程。
+- **`ConvertAsync` 不得向外抛**（grilling R5，L4）：启动失败进 `StartException`，其它进 stderr 字段。Session 每行 `try/finally`：若离开时 `Status` 仍为 `Running` → `Failed`，`Message`/`ErrorText` = 异常原文（不翻译），然后**继续**后续 Pending。禁止留下无法重试、无法移除的假「转换中」。
+- 假 runner 单测：4 个作业，job 2 阻塞直到 cancel → `Succeeded, Cancelled, Pending, Pending`；另测 job 2 抛异常 → `Succeeded, Failed, Succeeded, Succeeded`（后续不 break）。SkipExisting + 已存在输出 → 不调用 runner。
 - 真 runner 契约：token 必须在 `WaitForExit` **期间**被观察（`Register(TryKill)`）。把 Kill 写在 wait 返回之后等于取消按钮无效。
 
 ### 进程启动契约
@@ -402,8 +399,8 @@ var psi = new ProcessStartInfo
 - **禁止** `UseShellExecute=true`（会弹出 console 窗口，也无法可靠重定向）。
 - 不设转换超时；长文档由用户点「取消」。`-V` 除外：3 s（超时同样走 `TryKill`）。
 - 不使用 stdin/stdout 的 `-`。
-- 不传 `--recursive`、`--pages`、`--doc`、`--strict`、`--verbose`、`--report-jsonl`。
-- 不要用 `BeginErrorReadLine` 作为唯一读取手段（会丢掉原字节）。**禁止** `WaitForExit` 之后再读管道（管道满则死锁；`sample.ofd` 的 quiet stderr 很小，测不出这个问题）。
+- **禁止**向 mini 传任何 option（`--recursive` / `--pages` / `--quiet` / `--report` 等一律 `unknown option`、exit 2）。
+- 不要用 `BeginErrorReadLine` 作为唯一读取手段（会丢掉原字节）。**禁止** `WaitForExit` 之后再读管道（管道满则死锁；`sample.ofd` 在 mini 下 stderr ~13 KiB / 162 行，足以打满默认缓冲）。
 
 **`ConvertAsync` / `TryGetVersionAsync` 编号步骤（顺序不可调换）：**
 
@@ -462,7 +459,7 @@ if (killed && !p.HasExited)
 // 5. 排空结束（I1：吞异常——kill 路径管道可能已被 Dispose，且内容无意义）
 try { await Task.WhenAll(stdoutTask, stderrTask); } catch { }
 
-// 6. UTF-8 解码（conversion 与 -V 相同）；kill 路径（Killed=true）不读 temp report——映射规则 1 优先（I1）
+// 6. UTF-8 解码（conversion 与 -V 相同）；kill 路径（Killed=true）不解析 stderr 警告——映射规则 Killed 优先（I1）
 var stdoutText = new UTF8Encoding(false).GetString(stdoutMs.ToArray());
 var stderrText = new UTF8Encoding(false).GetString(stderrMs.ToArray());
 
@@ -476,14 +473,14 @@ result.Killed = killed;
 
 1. 每个参数若含空白或含 `"`，则用双引号包裹。V1 不传空参数。
 2. 参数内的 `"` 变成 `""`（防御；真实路径不能含 `"`）。
-3. 固定参数顺序：`--quiet` → `--report` → reportPath → 可选 `--skip-existing` → inputAbs → outputAbs。
+3. 固定参数顺序：**仅** `inputAbs` → `outputAbs`。禁止任何以 `-` 开头的 option（mini 会 exit 2）。
 
-单测至少覆盖：空格路径、`合同.ofd`。
+单测至少覆盖：空格路径、`合同.ofd`、不得含 `--report`/`-q`。
 
 示例：
 
 ```text
---quiet --report "C:\Users\foo\AppData\Local\Temp\OfdPipeGui\report-9f3c.json" --skip-existing "D:\单据\合同.ofd" "D:\单据\合同.pdf"
+"D:\单据\合同.ofd" "D:\单据\合同.pdf"
 ```
 
 ### 输出路径策略
@@ -548,9 +545,9 @@ PR1 单测必须用 **完整路径** 断言（不要只比 `"foo.pdf"` 字符串
 | `C:\other\b\foo.ofd` | `D:\pdfs\b_foo_2.pdf` |
 | `C:\a\bar.ofd` | `D:\pdfs\bar.pdf` |
 
-**部分成功后再开始（PR1 必须单测，断言完整路径）：** `C:\a\foo.ofd` 已是 `Succeeded` 且 `OutputPath = Path.GetFullPath(@"D:\pdfs\foo.pdf")`；`C:\b\foo.ofd` 与 `C:\other\b\foo.ofd` 为 Pending。`Apply` 后后两条必须是 `GetFullPath(@"D:\pdfs\b_foo.pdf")` 与 `GetFullPath(@"D:\pdfs\b_foo_2.pdf")`，**不得** 再分配 `D:\pdfs\foo.pdf`（否则会覆盖已成功 PDF，或在 `--skip-existing` 下跳过错误文件）。测试比较的是 `used`/`OutputPath` 的 full path，不是裸 `"foo.pdf"`。
+**部分成功后再开始（PR1 必须单测，断言完整路径）：** `C:\a\foo.ofd` 已是 `Succeeded` 且 `OutputPath = Path.GetFullPath(@"D:\pdfs\foo.pdf")`；`C:\b\foo.ofd` 与 `C:\other\b\foo.ofd` 为 Pending。`Apply` 后后两条必须是 `GetFullPath(@"D:\pdfs\b_foo.pdf")` 与 `GetFullPath(@"D:\pdfs\b_foo_2.pdf")`，**不得** 再分配 `D:\pdfs\foo.pdf`（否则会覆盖已成功 PDF，或在 GUI 跳过预检查下跳过错误文件）。测试比较的是 `used`/`OutputPath` 的 full path，不是裸 `"foo.pdf"`。
 
-消歧 **只看列表内规划名**，不扫描磁盘。磁盘上已有 `foo.pdf` 时：未勾选跳过 → ofdpipe 原地覆盖（K23）；勾选 → `--skip-existing` → `Skipped`。
+消歧 **只看列表内规划名**，不扫描磁盘。磁盘上已有 `foo.pdf` 时：未勾选跳过 → mini 原地覆盖（K23）；勾选 → Session 预检查 `File.Exists` → `Skipped`（不启动进程）。
 
 运行中禁止切换输出模式、禁止改 flatten 目录。
 
@@ -682,7 +679,7 @@ public sealed class FontRecord
 
 1. **错误**：`error` / stderr，等宽、只读、可全选。右键或按钮「复制」。
 2. **警告摘要**：先按 `kind` 合计一行（`MissingResource　162`）；再列出 `(kind, message)` 及次数。不把 162 行铺进 UI。
-3. **字体**：`name` / `source` / `missing` / `hit_count`。
+3. **字体**：V1 **不显示**（mini 无 fonts 输出；`Fonts` 保持空）。
 4. **多选（J7 取代 I8）**：`SelectionMode = FullRowSelect`、`ReadOnly = true`、`AllowUserToDeleteRows = false`。详情面板取 `CurrentRow?.DataBoundItem`（无当前行则清空详情）。**不要**直接访问 `SelectedRows[0]`（点单元格时可能为空并抛越界）。
 
 网格「警告」列只显示整数 `WarningCount`。「说明」列：失败用错误第一行；成功(警告)用 `kind ×count` 以分号拼接。
@@ -711,28 +708,28 @@ Process.Start(new ProcessStartInfo(outputPath) { UseShellExecute = true });
 
 ```mermaid
 flowchart TD
-  A["Main STAThread 同步"] --> B{同目录存在 ofdpipe.exe?}
-  B -->|否| C["MessageBox: 未找到 ofdpipe.exe。请将其与 OfdPipe.Gui.exe 放在同一目录后重新启动。"]
+  A["Main STAThread 同步"] --> B{同目录存在 ofdpipe-mini.exe?}
+  B -->|否| C["MessageBox: 未找到 ofdpipe-mini.exe。请将其与 OfdPipe.Gui.exe 放在同一目录后重新启动。"]
   C --> D[Environment.Exit(1)]
   B -->|是| E[EnableVisualStyles + Application.Run MainForm]
   E --> F["Shown: 启动 TryGetVersionAsync（不 Wait）"]
   F --> I[用户立即可以操作；窗体不冻]
-  F -->|Trim 后等于 ofdpipe {ExpectedCliVersion}| G[状态栏 = stdout Trim]
+  F -->|Trim 后等于 ofdpipe-mini {ExpectedCliVersion}| G[状态栏 = stdout Trim]
   F -->|有输出但不匹配| Gw[状态栏软警告：版本不符]
-  F -->|失败 / 超时 / 空串| H[状态栏: ofdpipe（版本未知）]
+  F -->|失败 / 超时 / 空串| H[状态栏: ofdpipe-mini（版本未知）]
 ```
 
 定位：
 
 ```csharp
-Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ofdpipe.exe")
+Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ofdpipe-mini.exe")
 ```
 
-与 `Application.ExecutablePath` 同目录等价（不含二次托管）。**不**搜索 PATH、不读注册表、不提供浏览按钮。
+与 `Application.ExecutablePath` 同目录等价（不含二次托管）。**不**搜索 PATH、不读注册表、不提供浏览按钮。**不**把同目录 `ofdpipe.exe` 当作启动条件。
 
-`-V` 实测写到 **stdout**（`ofdpipe 0.1.0-beta.2\n`），stderr 为空。实现为 `OfdPipeProcessRunner.TryGetVersionAsync`（PR1，与 `ConvertAsync` 相同的 1–6 步 + 3s 超时 `TryKill`）。PR3 `Shown` **启动**该 Task，在 **continuation** 里写状态栏；**禁止**在 UI 线程 `Wait`/`Result`/`GetAwaiter().GetResult()`。失败/超时/空串永不阻止启动。
+`-V` 实测写到 **stdout**（`ofdpipe-mini 0.1.0-beta.2\n`），stderr 为空。实现为 `OfdPipeProcessRunner.TryGetVersionAsync`（PR1，与 `ConvertAsync` 相同的 1–6 步 + 3s 超时 `TryKill`）。PR3 `Shown` **启动**该 Task，在 **continuation** 里写状态栏；**禁止**在 UI 线程 `Wait`/`Result`/`GetAwaiter().GetResult()`。失败/超时/空串永不阻止启动。
 
-**版本对等判定（grilling R5，L5；落实 G3/I7）**：`stdout.Trim()` 必须**区分大小写地等于** `ofdpipe {ExpectedCliVersion}`（当前即 `ofdpipe 0.1.0-beta.2`）。三态：相等 → 状态栏显示该 Trim 文本；有输出但不匹配 → 软警告（区别于「版本未知」），**永不**弹模态/阻止启动；失败/超时/空串 → 「ofdpipe（版本未知）」。不要用 `Contains`（避免把 `0.1.0-beta.20` 当成匹配）。
+**版本对等判定（L5 在 mini 下落实）**：`stdout.Trim()` 必须**区分大小写地等于** `ofdpipe-mini {ExpectedCliVersion}`（当前即 `ofdpipe-mini 0.1.0-beta.2`）。三态：相等 → 状态栏显示该 Trim 文本；有输出但不匹配 → 软警告（区别于「版本未知」），**永不**弹模态/阻止启动；失败/超时/空串 → 「ofdpipe-mini（版本未知）」。不要用 `Contains`。
 
 V1 **不做** 自定义 .NET 4.8 检测；缺失时由 OS 显示「需要安装 .NET Framework」类对话框即可。
 
@@ -804,8 +801,8 @@ Gui（运行时程序集 = 这一个 exe）：
   </ItemGroup>
   <Target Name="CopyOfdPipe" AfterTargets="Build">
     <ItemGroup>
-      <_OfdPipeBin Include="$(MSBuildThisFileDirectory)..\..\ofdpipe.exe"
-                   Condition="Exists('$(MSBuildThisFileDirectory)..\..\ofdpipe.exe')" />
+      <_OfdPipeBin Include="$(MSBuildThisFileDirectory)..\..\ofdpipe-mini.exe"
+                   Condition="Exists('$(MSBuildThisFileDirectory)..\..\ofdpipe-mini.exe')" />
       <_OfdPipeBin Include="$(MSBuildThisFileDirectory)..\..\sample.ofd"
                    Condition="Exists('$(MSBuildThisFileDirectory)..\..\sample.ofd')" />
     </ItemGroup>
@@ -841,7 +838,7 @@ Core（仅测试；**无** `UseWindowsForms`）。SDK-style net48 会引用 `Sys
 dotnet build src/OfdPipe.Gui/OfdPipe.Gui.csproj -c Release
 ```
 
-zip 目录：`src/OfdPipe.Gui/bin/Release/net48\` 中的 `OfdPipe.Gui.exe`、`OfdPipe.Gui.exe.config`、`ofdpipe.exe`（PostBuild 拷入）。确认 **没有** `OfdPipe.Core.dll`。手测：`corflags OfdPipe.Gui.exe` 或 `dumpbin /headers` → x64、非 32BITREQ。
+zip 目录：`src/OfdPipe.Gui/bin/Release/net48\` 中的 `OfdPipe.Gui.exe`、`OfdPipe.Gui.exe.config`、`ofdpipe-mini.exe`（PostBuild 拷入）。确认 **没有** `OfdPipe.Core.dll`、**没有** `ofdpipe.exe`。手测：`corflags OfdPipe.Gui.exe` 或 `dumpbin /headers` → x64、非 32BITREQ。
 
 ---
 
@@ -939,7 +936,6 @@ namespace OfdPipe.Core
             string exePath,
             string inputPath,
             string outputPath,
-            bool skipExisting,
             CancellationToken cancellationToken);
 
         // best-effort。失败/超时返回 null。禁止在 UI 线程同步 Wait。
@@ -953,7 +949,8 @@ namespace OfdPipe.Core
 
         // 只处理 Status==Pending 的作业，串行。
         // 禁止 ConfigureAwait(false)。progress 在 UI 线程构造。
-        // ConvertAsync 不抛；每行 finally 若仍 Running → Failed，然后继续后续 Pending（L4）。
+        // ConvertAsync 不抛；SkipExisting 在调用 runner 前由 Session 预检查。
+        // 每行 finally 若仍 Running → Failed，然后继续后续 Pending（L4）。
         public Task RunAsync(
             IList<ConversionJob> jobs,
             ConversionOptions options,
@@ -978,7 +975,7 @@ namespace OfdPipe.Core
 
     public static class OfdPipeLocator
     {
-        public static string GetExpectedPath(); // BaseDirectory + ofdpipe.exe
+        public static string GetExpectedPath(); // BaseDirectory + ofdpipe-mini.exe
         public static bool Exists();
     }
 
@@ -1011,7 +1008,9 @@ Value   = runIds 中当前已进入终态
 
 无数据库、无迁移。持久化 = 用户磁盘上的 PDF + 内存中的作业列表。V1 不写 AppData。
 
-### CLI `--report` JSON（schema_version 1，已实测）
+### CLI `--report` JSON（全量 ofdpipe 对照；**V1 不使用**）
+
+V1 引擎是 `ofdpipe-mini`，无 `--report`。下列 JSON 仅作历史对照（全量 ofdpipe 实测）。实现不要写 `ReportParser` / DCJS。
 
 成功（`sample.ofd`，节选；完整 warnings 162 条，GUI 不得原样进网格）：
 
@@ -1187,29 +1186,29 @@ public sealed class ReportFont
 
 | 方案 | 做法 | 优点 | 缺点 |
 |------|------|------|------|
-| **A. 一文件一进程（采纳）** | GUI 列表有什么就调一次 CLI | 任意多目录；每行 exit/JSON 独立；取消粒度是当前文件；与 `--skip-existing` 自然对齐 | 每文件进程开销；数百文件则数百次启动（目标规模下可接受，sample ~300 ms 主导时间不在启动） |
+| **A. 一文件一进程（采纳）** | GUI 列表有什么就调一次 CLI | 任意多目录；每行 exit/stderr 独立；取消粒度是当前文件；跳过由 GUI `File.Exists` 对齐 | 每文件进程开销；数百文件则数百次启动（目标规模下可接受） |
 | B. ofdpipe 目录模式 | 把输入当成一个根目录交给 CLI | 一次进程，自带 summary | 用户文件来自多处，**没有**单一 input root；进度是 CLI 的 `[n/m]` 文本，和 GUI 行模型不一致；部分失败 exit 1 难以精确铺到任意列表 |
 | C. staging 树 | 把选中文件 copy/hardlink 进临时目录，再目录模式 | 能复用 CLI 批量 | 复制大 OFD 费时费空间；hardlink 跨盘失败；输出还要映射回真实路径；取消语义脏；Windows 权限/杀软对 temp 树不友好 |
 
 拒绝 B/C：grilling 已锁 A。目录模式仅作为「用户将来若做整目录转换」的潜在增强，**不**进入 V1。
 
-### 2. 解析 stderr/`-v` vs `--report` JSON vs `--report-jsonl`
+### 2. 解析 stderr vs `--report` JSON vs `--report-jsonl`
 
 | 方案 | 优点 | 缺点 |
 |------|------|------|
-| 解析 stderr + verbose 行 | 无临时文件 | `sample.ofd` 162 行；格式无 schema；`-q` 会藏 warning；编码依赖控制台 CP |
-| **`--report` JSON（采纳）** | schema_version、item 级 ok/error/fonts/warnings；失败仍常有文件；UTF-8 | 要管 temp 生命周期；缺输入文件时 **不写** 文件（已处理） |
-| `--report-jsonl` 边产生边 tail | 适合目录模式流式 | 与一文件一进程不匹配（每次就一个 item）；和 `--report` 互斥 |
+| **解析 stderr 警告行（V1 采纳，mini）** | 无临时文件；与 mini 契约一致；折叠后仍是 3 组而非 162 行 | 无 schema、无页数/字体；依赖 UTF-8 行格式 `warning [Kind]: message` |
+| `--report` JSON（全量 ofdpipe；V1 **不**用） | item 级 ok/error/fonts/pages | mini 无此 flag（`unknown option`） |
+| `--report-jsonl` | 适合目录模式流式 | mini 无；与一文件一进程不匹配 |
 
-拒绝把 stderr 当结构化真相。stderr 只作 JSON 缺失时的 fallback 文本。
+V1 把 stderr 折叠后的 `(Kind, Message, Count)` 当警告真相；成败仍看 **exit code**。全量 ofdpipe 的 JSON 路径已废弃。
 
 ### 3. 两文件 xcopy vs 额外 Core.dll vs 嵌入 ofdpipe vs 安装器
 
-锁定分发是 **`OfdPipe.Gui.exe` + `ofdpipe.exe`**（`.config` 为 net48 税）。备选方案必须拿「单 WinExe」来比，而不是默认为四文件。
+锁定分发是 **`OfdPipe.Gui.exe` + `ofdpipe-mini.exe`**（`.config` 为 net48 税）。备选方案必须拿「单 WinExe」来比，而不是默认为四文件。
 
 | 方案 | 做法 | 优点 | 缺点 |
 |------|------|------|------|
-| **A. 两文件 xcopy：Gui.exe（Core 源码编入）+ ofdpipe.exe + .config（采纳）** | Gui `Compile Include` Core `.cs` 且 **Exclude obj/bin**；测试引用独立 classlib | 符合 grilling 文件数；杀软对「exe 自解压再写盘」少疑；升级 = 换文件夹；Core 仍可单测 | 漏拷 `ofdpipe.exe` 会启动失败（K3）；Gui 与测试各编译一份 Core 源码；忘记 Exclude 会 CS0579 |
+| **A. 两文件 xcopy：Gui.exe（Core 源码编入）+ ofdpipe-mini.exe + .config（采纳）** | Gui `Compile Include` Core `.cs` 且 **Exclude obj/bin**；测试引用独立 classlib | 符合 grilling 文件数；mini ~1.9 MiB；升级 = 换文件夹；Core 仍可单测 | 漏拷 `ofdpipe-mini.exe` 会启动失败（K3）；Gui 与测试各编译一份 Core 源码；忘记 Exclude 会 CS0579 |
 | A′. Gui `ProjectReference` Core，zip 带 `OfdPipe.Core.dll` | 标准两项目引用 | 类型只编译一次 | **重开两文件锁**；同事漏拷 DLL 会 `FileNotFoundException`。拒绝 |
 | A″. ILMerge / ILRepack / Costura 把 Core.dll 打进 exe | 仍可 ProjectReference | 表面上单 exe | 额外工具链、调试符号差、AV 对打包 exe 更敏感。V1 不值得 |
 | B. 把 ofdpipe 当 Embedded Resource，首次释放 | 看起来「一个 GUI exe」 | 少一个要拷的文件 | V1 非目标；写盘路径、AV 误报、释放失败难诊断；仍不是真单文件 |
@@ -1238,7 +1237,7 @@ WoW64 下 32-bit 进程启动 64-bit `ofdpipe.exe` 会失败（`%1 is not a vali
 | 威胁 | 严重度 | 缓解 |
 |------|--------|------|
 | 命令注入（路径含 `&`、`"`） | 中 | `UseShellExecute=false`；自写引号；不经过 `cmd.exe` |
-| 启动非预期二进制 | 中 | 只执行 BaseDirectory 下名为 `ofdpipe.exe` 的文件；用户不能在 UI 里改路径 |
+| 启动非预期二进制 | 中 | 只执行 BaseDirectory 下名为 `ofdpipe-mini.exe` 的文件；用户不能在 UI 里改路径 |
 | 用 `Process.Start` 打开非 PDF | 低 | 仅当扩展名为 `.pdf` 且状态允许时打开规划路径 |
 | 临时 JSON 含源路径 | 低 | 放在当前用户 `%TEMP%`；`finally` 删除；不上传 |
 | 路径穿越到删除源 OFD | 低 | Kill 清理只针对规划的 `.pdf` 输出，且用启动前快照比较 |
@@ -1270,10 +1269,10 @@ WoW64 下 32-bit 进程启动 64-bit `ofdpipe.exe` 会失败（`%1 is not a vali
 无 feature flag、无分阶段灰度、无远程工作流（仓库目前无需要假设的 GitHub remote）。
 
 1. `dotnet build src/OfdPipe.Gui/OfdPipe.Gui.csproj -c Release`
-2. 在 `src/OfdPipe.Gui/bin/Release/net48\` 确认：`OfdPipe.Gui.exe`、`OfdPipe.Gui.exe.config`、`ofdpipe.exe`。**不得**出现 `OfdPipe.Core.dll`。
+2. 在 `src/OfdPipe.Gui/bin/Release/net48\` 确认：`OfdPipe.Gui.exe`、`OfdPipe.Gui.exe.config`、`ofdpipe-mini.exe`。**不得**出现 `OfdPipe.Core.dll` 或 `ofdpipe.exe`。
 3. `corflags OfdPipe.Gui.exe`（或 `dumpbin /headers`）确认 x64、非 32BITREQ。
 4. zip 该三/两文件分发。说明前置：64-bit Windows 10/11 + .NET Framework 4.8。
-5. 回滚：保留上一 zip，覆盖解压即可。GUI 与 `ofdpipe.exe` **按文件夹一起换**。
+5. 回滚：保留上一 zip，覆盖解压即可。GUI 与 `ofdpipe-mini.exe` **按文件夹一起换**。
 6. 版本：GUI 程序集版本从 `1.0.0` 起；状态栏展示的是 **CLI** 的 `-V`。可在关于框或标题栏加 `OfdPipe.Gui 1.0.0`（可选，PR3）。
 
 V1 只在 PR3 合并后打 zip，不要在 PR2 切片结束时当正式版发出。
@@ -1285,10 +1284,10 @@ V1 只在 PR3 合并后打 zip，不要在 PR2 切片结束时当正式版发出
 | 风险 | 严重度 | 缓解 |
 |------|--------|------|
 | 忘记 `CreateNoWindow` / 误开 `UseShellExecute` → console 闪窗 | 高 | Runner 单点封装（含 `-V`）；Code review 对照 K5；手测启动时盯任务栏 |
-| 162+ 警告淹没 UI | 高 | `--quiet` + 只解析 JSON + 详情去重；网格只显示计数 |
+| 162+ 警告淹没 UI | 高 | 折叠 stderr `warning [Kind]: message`；网格只显示计数；详情按 kind 去重 |
 | `Process.Kill` 留下截断 PDF | 高 | K20 `ShouldDeleteOutput`；单测纯函数 |
 | **默认覆盖 + 取消毁掉用户原有 PDF** | 高 | **V1 已接受（K23）**。取消确认框点明。要保原件必须勾选跳过。不做 temp-then-replace |
-| zip 给同事时漏 `ofdpipe.exe` | 高 | 启动缺失即退出，文案明确「须同目录」 |
+| zip 给同事时漏 `ofdpipe-mini.exe` | 高 | 启动缺失即退出，文案明确「须同目录」 |
 | 关窗留下孤儿 ofdpipe / 在 IsRunning 时 Dispose | 高 | FormClosing 等到 `!IsRunning` 才 Close；`_closing` 为 handler 自守卫（I2） |
 | Session 异常后行停在 `Running` | 高 | L4：`ConvertAsync` 不抛；每行 finally 仍 `Running` → `Failed`，继续后续 |
 | 取消按钮无确认、K23 静默丢 PDF | 高 | L1：与 FormClosing 同等确认文案 |
@@ -1303,10 +1302,9 @@ V1 只在 PR3 合并后打 zip，不要在 PR2 切片结束时当正式版发出
 | Flatten 空目录 / CreateDirectory 失败导致 `async void` 崩溃 | 中 | Start 使能与 try/catch MessageBox（K19） |
 | net48 长路径 / 奇异 Unicode 名 | 中 | 行级 Failed + 原文；不启用未测的 longPathAware |
 | Kill 后 ofdpipe 自有 temp 残留 | 低 | 已接受；GUI 不扫描 CLI 内部 temp |
-| `DataContractJsonSerializer` 对 `output: null` / 缺 `warnings` | 中 | 夹具含 null output、省略 warnings、skipped |
-| 缺文件不写 report | 中 | Runner 以「文件是否存在」分支，stderr fallback |
-| `ok=true` + `exit_class=skipped` 被当成成功 | 高 | 状态表先匹配 skipped；K6 与表对齐 |
-| 硬警告 `hard=true` 被当成失败 | 中 | V1 无 `--strict`；仅 `warning_count` 决定 SucceededWithWarnings |
+| 误把 `--quiet`/`--report` 传给 mini | 高 | 参数构建器只输出 in/out 两路径；单测禁止 option |
+| 跳过仍去调 CLI | 高 | Session 预检查 `File.Exists`，不启动进程（M4） |
+| 硬警告被当成失败 | 中 | mini 无 `--strict`；exit 0 + warning 行 = 成功(警告) |
 | 重试后网格残留旧警告/说明 | 中 | ClearResultFields（K18） |
 | 数百次进程启动被杀软扫描 | 低 | 接受；症状为变慢，不是功能错误 |
 | HiDPI 下 WinForms 布局错位 | 低 | manifest PerMonitorV2；工具栏用固定 MinimumSize 而非绝对像素堆砌 |
@@ -1316,18 +1314,18 @@ V1 只在 PR3 合并后打 zip，不要在 PR2 切片结束时当正式版发出
 
 ## 待决问题
 
-None — all product decisions locked in grilling (2026-09-11)，含 R5（L1–L5）。
+None — all product decisions locked in grilling (2026-09-11)，含 R5（L1–L5）与 mini 适配（M1–M10）。
 
-工程缺口（JSON 缺失、Kill 残片 PDF、flatten 重名与重试、stderr 编码、两文件 xcopy、覆盖取消丢数据、UI 线程、FormClosing、取消确认、假 Running、版本精确匹配、跳过行 0 值误显）已在 **Key Decisions** 与文末 R1–R5 补记给出默认值与理由。
+工程缺口已在 **Key Decisions** 与文末 R1–R5 / mini 补记给出默认值与理由。
 
 ---
 
 ## 参考
 
-- 本仓库：`D:\Works\Personal\CSharp\ofdpipe-gui\ofdpipe.exe`（0.1.0-beta.2）、`sample.ofd`
-- CLI：`ofdpipe --help` / `ofdpipe -V`（2026-09-11 实测；`-V` → stdout）
-- `--report` schema_version 1 字段：见上文「数据模型」
-- .NET Framework 4.8 + WinForms + `DataContractJsonSerializer`（`System.Runtime.Serialization` / `System.Runtime.Serialization.Json`）
+- 本仓库：`ofdpipe-mini.exe`（0.1.0-beta.2，V1 引擎）、`sample.ofd`；全量 `ofdpipe.exe` 仅对照
+- CLI：`ofdpipe-mini --help` / `-V`（2026-09-11 实测；`-V` → stdout `ofdpipe-mini 0.1.0-beta.2`）
+- 警告行：`warning [Kind]: message`（UTF-8）；`sample.ofd` 162 行、三组 106+54+2
+- .NET Framework 4.8 + WinForms（V1 无 DCJS）
 - 进程创建：`System.Diagnostics.ProcessStartInfo`（`CreateNoWindow`、重定向、无 `ArgumentList` 于 net48）
 
 ---
@@ -1336,33 +1334,33 @@ None — all product decisions locked in grilling (2026-09-11)，含 R5（L1–L
 
 绿场、本地增量切片。每个 PR/commit 应可独立审查并保持可编译。不假设 Graphite 或远程 GitHub 工作流。建议 **3 个 PR**，不要拆成 8 个。V1 只在 PR3 之后打包。
 
-### PR1 — Core：DTO、路径策略、进程监督器
+### PR1 — Core：路径策略、进程监督器、stderr 折叠
 
-- **标题：** `Add OfdPipe.Core (report DTO, path policy, process runner)`
+- **标题：** `Add OfdPipe.Core (path policy, process runner, stderr warnings)`
 - **影响文件/组件：**
   - `OfdPipe.Gui.sln`（新建）
-  - `src/OfdPipe.Core/*`（classlib x64 net48、上文类型；**无** WinForms）
-  - `tests/OfdPipe.Core.Tests/*` + `fixtures/*.json`（无 `ofdpipe.exe` 依赖）
+  - `src/OfdPipe.Core/*`（classlib x64 net48、上文类型；**无** WinForms；**无** ReportParser/DCJS）
+  - `tests/OfdPipe.Core.Tests/*` + `fixtures/*.txt`（stderr 样本；无 `ofdpipe-mini.exe` 依赖）
   - 本 PR **不**建 Gui 窗体（WinExe 放到 PR2，以免空项目无法 F5）
 - **依赖：** 无
 - **变更摘要：**
-  - `ReportParser`：success+warnings / skipped / error+null output / 省略 `warnings`。
-  - `OutputPathResolver` 单测：sidecar；flatten 三文件同 stem。**非 Pending 种子（完整路径）**：`outDir` 绝对路径下第一条 `Succeeded` 且 `OutputPath=GetFullPath(outDir+"\\foo.pdf")`，后两条 Pending → `GetFullPath(outDir+"\\b_foo.pdf")` / `GetFullPath(outDir+"\\b_foo_2.pdf")`，不得再得到 `foo.pdf` 全路径。
-  - `ProcessArgumentBuilder` 单测：空格路径、`合同.ofd`、flag 顺序。注明「仅文件路径，非通用 argv」。
+  - `WarningParser`：把 stderr 行 `warning [Kind]: message` 折成 `WarningGroup`。夹具覆盖 `sample.ofd` 三组 106+54+2；忽略非 warning 行。
+  - `OutputPathResolver` 单测：sidecar；flatten 三文件同 stem。**非 Pending 种子（完整路径）** 不得再得到已成功的 `foo.pdf` 全路径。
+  - `ProcessArgumentBuilder` 单测：空格路径、`合同.ofd`；**只有** in/out 两参数，不得含 `--report`/`-q`。
   - `OutputCleanup.ShouldDeleteOutput` 单测（未存在→存在删；时间戳变了删；大小变了删；时间戳与大小均未变不删）。
-  - `OfdPipeProcessRunner`：编号步骤 1–6（Start → CopyToAsync ×2 → Register TryKill → WaitForExit → await copies → UTF-8）；`TryGetVersionAsync`（同序，3s+TryKill）。可用薄包装以便将来手测真 CLI。**测试不启动真 `ofdpipe.exe`**。注明：token 必须在 wait **期间**被观察。
-  - `ConversionSession` + 假 `IOfdPipeRunner`：取消 job2/4 → `Succeeded, Cancelled, Pending, Pending`；job 2 抛异常 → 该行 `Failed`、后续继续（L4）；`IsRunning` 在 finally 复位。禁止离开时行仍为 `Running`。
-  - `JobStatusMapper`：skipped 先于 ok；无 JSON → Failed；`Killed` → Cancelled。
+  - `OfdPipeProcessRunner`：编号步骤 1–6；`TryGetVersionAsync`（同序，3s+TryKill，参数 `-V`）。**测试不启动真 CLI**。token 必须在 wait **期间**被观察。带 `Stopwatch` 填 `ElapsedMs`。
+  - `ConversionSession` + 假 `IOfdPipeRunner`：取消 job2/4 → `Succeeded, Cancelled, Pending, Pending`；job 2 抛异常 → 该行 `Failed`、后续继续（L4）；SkipExisting + 已存在输出 → 不调用 runner、标 `Skipped`。禁止离开时行仍为 `Running`。
+  - `JobStatusMapper`：Killed → Cancelled；exit 0 + warning 行 → SucceededWithWarnings；exit 0 无 warning → Succeeded；其余 Failed。Skipped 由 Session 预检查，不经 mapper 的 CLI 结果。
 
 ### PR2 — GUI 外壳：列表、启动检查、开始/取消、结果绑定
 
-- **标题：** `Add OfdPipe.Gui shell (job list, ofdpipe startup check, sequential convert)`
+- **标题：** `Add OfdPipe.Gui shell (job list, ofdpipe-mini startup check, sequential convert)`
 - **影响文件/组件：**
-  - `src/OfdPipe.Gui/*`（`Program.cs`、`MainForm`、manifest、app.config、**Link Core 源码**、条件 PostBuild 复制 `ofdpipe.exe`/`sample.ofd`）
+  - `src/OfdPipe.Gui/*`（`Program.cs`、`MainForm`、manifest、app.config、**Link Core 源码**、条件 PostBuild 复制 `ofdpipe-mini.exe`/`sample.ofd`）
   - sln 加入 Gui 项目（**不要**让 Gui ProjectReference Core；Compile Include **必须** Exclude `obj`/`bin`）
 - **依赖：** PR1
 - **变更摘要：**
-  - 启动：同目录缺失 `ofdpipe.exe` → 中文 `MessageBox` + `Environment.Exit(1)`。
+  - 启动：同目录缺失 `ofdpipe-mini.exe` → 中文 `MessageBox` + `Environment.Exit(1)`。
   - 中文工具栏：添加文件、移除、清空、开始、取消。
   - Sidecar 输出；`DataGridView` `AutoGenerateColumns=false` 七列；中文状态；耗时 `{n} ms`。
   - `Progress<T>` 在 UI 构造；`await RunAsync` 无 `ConfigureAwait(false)`；Start `try/catch` MessageBox。
@@ -1382,15 +1380,15 @@ None — all product decisions locked in grilling (2026-09-11)，含 R5（L1–L
 - **变更摘要：**
   - 输出单选 + 浏览；Flatten 目录非空才启用开始；`CreateDirectory` 失败 MessageBox。
   - flatten 使用 PR1 消歧（含非 Pending 种子）。
-  - 「跳过已存在 PDF」→ `--skip-existing`；网格出现 `Skipped`。
-  - 详情面板：错误原文、kind 合计、message 去重、字体表；复制到剪贴板。
+  - 「跳过已存在 PDF」→ Session `File.Exists` 预检查；网格出现 `Skipped`（不调 CLI）。
+  - 详情面板：错误原文、kind 合计、message 去重；**无字体表**（mini 不输出 fonts）；复制到剪贴板。
   - 「重试失败」+ `ClearResultFields`。
   - 拖放文件/文件夹（非递归）；添加文件夹按钮。
   - 双击打开 PDF；行右键菜单：打开 PDF / 打开所在文件夹（输出 PDF 规划路径，L3）/ **重新转换**（终态行，I5）/ 复制错误 / 复制源路径。
   - `Shown` 启动 `TryGetVersionAsync`（不 Wait），continuation 按 L5 精确匹配写状态栏三态。
   - 手测清单：
-    - `sample.ofd` → 成功(警告)/162/三字体/三组警告 106+54+2
-    - 损坏文件 → 失败且说明为 JSON `error`；页数/耗时空白（L2）
+    - `sample.ofd` → 成功(警告)/162/三组警告 106+54+2；页数空白；耗时有值；字体空
+    - 损坏/缺文件 → 失败且 stderr 原文；页数/耗时空白（L2）
     - 缺文件 → 失败且 stderr（UTF-8 中文 OS 句）；页数/耗时空白
     - 已存在 PDF + 勾选跳过 → 跳过；页数/耗时空白（不要显示 0）
     - 取消中途（无原 PDF）→ 确认框 → 当前已取消、其余待处理、无半截 PDF
@@ -1470,7 +1468,7 @@ stateDiagram-v2
 
 1. Start handler 首行同步禁「开始」；`RunAsync` 入口防重入（G1）。
 2. FormClosing「是」路径先 `this.Enabled=false`（G2）。
-3. `TryGetVersionAsync` continuation 三态：`Trim()` 后等于 `ofdpipe {ExpectedCliVersion}` → 显示版本；有输出但不匹配 → 软警告；失败/超时/空串 → 「版本未知」（G3 / L5）。
+3. `TryGetVersionAsync` continuation 三态：`Trim()` 后等于 `ofdpipe-mini {ExpectedCliVersion}` → 显示版本；有输出但不匹配 → 软警告；失败/超时/空串 → 「版本未知」（G3 / L5 / M8）。
 4. Flatten 维持「列表内消歧 + 磁盘同名覆盖/跳过」；重试不自动开跑（G4）。
 5. `Program.Main` 命名 Mutex 单实例（H1）。
 6. 运行期 drop guard（H2）。
@@ -1759,10 +1757,92 @@ R4 写「冲突时以本节为准」，但可复制的代码/API 片段留在更
 26. `PageCount`/`ElapsedMs` 仅成功两态从 JSON 写入；跳过/失败/取消保持 null（L2）。PR3 手测：跳过行页数、耗时为空白而非 `0` / `0 ms`。
 27. 「打开所在文件夹」对 `OutputPath` 做 `/select`；父目录不存在才 MessageBox（L3）。
 28. `ConvertAsync` 方法体内吞异常进 `FileConversionResult`；Session 每行 finally 禁止 `Status==Running` 离开；抛错不 `break` 整轮（L4）。
-29. 版本比较：`string.Equals(stdout.Trim(), "ofdpipe " + ExpectedCliVersion, StringComparison.Ordinal)`（L5）。
+29. 版本比较：`string.Equals(stdout.Trim(), "ofdpipe-mini " + ExpectedCliVersion, StringComparison.Ordinal)`（L5 / M8）。
 30. 抄码以 §运行控制 / §API / 本节为准，不要抄 R4 之前的 `Task.Yield()` / 无 `FileLength` 的 `ShouldDeleteOutput` / `SelectedRows[0]`。
 31. PR1 增加：假 runner 抛异常 → 该行 Failed、后续继续；`ShouldDeleteOutput` 覆盖「仅大小变了」。
 
 ### 与 PR Plan
 
 仍是 PR1 → PR2 → PR3，不增 PR。L4/L2 的单测进 PR1；L1 的取消确认进 PR2；L3/L5 与跳过行空白手测进 PR3。
+
+---
+
+## ofdpipe-mini 适配补记（2026-09-11）
+
+本节把 V1 转换引擎从全量 `ofdpipe.exe` 收到 `ofdpipe-mini.exe`。**冲突时以本节为准**（M1–M10）。外壳（作业列表、串行、Flatten、取消 Kill、K20/K23、STA、单实例）不变。被取代的是 CLI 契约：K5 调用串、K6 JSON 真相、K8/K9 report、K3/K15/K22 文件名、L5 版本前缀。
+
+与 `docs/adr/0006-ofdpipe-mini-engine.md`、`docs/glossary.md` 同步。
+
+### 为什么换
+
+全量 `ofdpipe` ~22 MiB，带 `--report` / `--skip-existing` / `--quiet` / 目录模式。`ofdpipe-mini` ~1.9 MiB，用法只有：
+
+```text
+ofdpipe-mini <input.ofd> [output.pdf]
+```
+
+输出可缺省为同目录 `stem.pdf`。V1 GUI **仍然始终传绝对输出路径**（K19），不依赖缺省。mini 不接受任何 option：`--report` / `-q` / `--skip-existing` 均为 `error: unknown option`、exit 2。
+
+### 本机实测（2026-09-11）
+
+| 项 | 结果 |
+|----|------|
+| 文件 | `ofdpipe-mini.exe` 1 898 496 bytes；PE `0x8664` x64；subsystem 3 console |
+| `-V` | stdout `ofdpipe-mini 0.1.0-beta.2`，exit 0，stderr 空 |
+| `--help` / `-h` | `usage: ofdpipe-mini <input.ofd> [output.pdf]` |
+| 无参数 / 三参数 | exit 2，`error: wrong number of arguments` |
+| `sample.ofd` + 显式 out | exit 0；写出 PDF；stdout 空；stderr **162 行** / ~13 KiB `warning [MissingResource]: …`；分组 106+54+2（与全量 JSON 警告一致） |
+| 省略 out | exit 0；写出同目录 `sample.pdf` |
+| 缺输入 | exit 2；stderr `error: read …: 系统找不到指定的文件。 (os error 2)`；不写 PDF |
+| 缺输出父目录 | exit 2；stderr `error: write …: 系统找不到指定的路径。 (os error 3)`（K19 仍要 GUI `CreateDirectory`） |
+| 已存在 PDF、未跳过 | exit 0，原地覆盖 |
+| `--report` / `-q` | exit 2，`unknown option` |
+
+cwd 无额外副作用（只有规划的 PDF）。
+
+### M1–M10 裁决
+
+| # | 裁决 | 取代 |
+|---|------|------|
+| **M1** | V1 引擎 = 同目录 `ofdpipe-mini.exe`。缺失 → MessageBox + 退出。全量 `ofdpipe.exe` 可留在仓库，**不调用、不分发、不当启动条件** | K3、K15、K22 |
+| **M2** | 转换参数 **仅** `"<in.ofd>" "<out.pdf>"`（均绝对路径）。禁止任何 `-` option。`-V` 探测参数仅为 `-V`；PSI flags 仍 `CreateNoWindow` + 重定向 | K5 |
+| **M3** | 成败以 **exit code + stderr** 为真相。exit 0 + 至少一行 `warning [` → `SucceededWithWarnings`；exit 0 无 warning → `Succeeded`；exit ≠ 0 → `Failed`（stderr 原文）。`Killed` 仍最优先 | K6 JSON item |
+| **M4** | 「跳过已存在 PDF」= Session 在 `ConvertAsync` **前** `File.Exists(OutputPath)`。命中 → `Skipped`，不启动进程。Runner **无** `skipExisting` 参数 | `--skip-existing` / `exit_class` |
+| **M5** | 警告折叠：按行匹配 `warning [Kind]: message`（UTF-8，区分大小写）。聚合成 `WarningGroup(Kind, Message, Count)`。`Location` / `Hard` 不从 mini 可得则默认空/false。非 warning 行（含 `error:`）不计入 `WarningCount`，失败时整段 stderr 进 `ErrorText` | JSON `warnings[]` |
+| **M6** | V1 **不**写 temp report，**不**实现 `ReportParser` / DCJS / Report DTO。Core 用 `WarningParser` 扫字符串 | K8、K9 |
+| **M7** | `PageCount` 恒 `null`（mini 无页数）。`ElapsedMs` 由 Runner `Stopwatch` 在成功两态写入（L2）。`Fonts` 空；详情不显示字体区 | JSON `total_pages` / `fonts` |
+| **M8** | 版本对等：`stdout.Trim()` Ordinal 等于 `ofdpipe-mini {ExpectedCliVersion}`。`ExpectedCliVersion` 仍为 `0.1.0-beta.2`。未知文案「ofdpipe-mini（版本未知）」 | L5 前缀 `ofdpipe ` |
+| **M9** | zip：`OfdPipe.Gui.exe` + `.config` + `ofdpipe-mini.exe`。PostBuild 拷仓库根 `ofdpipe-mini.exe`（`Exists` 条件） | K22 |
+| **M10** | 管道步骤 1–6 **更硬**：mini 不能 `--quiet`，`sample.ofd` 一次 162 行。Kill 路径仍不解析警告（映射规则 Killed 优先） | K12「只信 JSON」 |
+
+### 警告行语法（实现必须按此）
+
+```text
+warning [MissingResource]: DrawParam ID 4 not found in resources
+warning [MissingResource]: ColorSpace 5 referenced but not found, defaulting to RGB 8-bit
+warning [MissingResource]: seal 1: ColorSpace 4 referenced but not found, defaulting to RGB 8-bit
+```
+
+- 前缀 `warning `（小写）+ `[` + kind + `]: ` + message 到行尾。
+- `sample.ofd` 手测：162 行、三种 message、次数 106 / 54 / 2。网格「警告」= 162；详情三组。
+- 失败 stderr 例：`error: read D:\…\no-such.ofd: 系统找不到指定的文件。 (os error 2)` —— 整段进说明，不折成 WarningGroup。
+
+### 仍成立、不重开
+
+作业列表、一文件一进程、x64 WinForms net48、Sidecar/Flatten（K11 全路径）、K19 建输出目录、K20/K23 覆盖与取消删 PDF、L1 取消确认、L4 无假 Running、STA/`Delay(50)`、单实例 Mutex、两文件 xcopy（只是第二文件改名）。
+
+### 实现约束（32–40）
+
+32. Locator / 启动检查 / zip / PostBuild 一律 `ofdpipe-mini.exe`。
+33. `ProcessArgumentBuilder` 只产出两个已引号路径；单测断言 argv 不含 `--`。
+34. Session：`SkipExisting && File.Exists` → `Skipped`，**零**进程。
+35. `JobStatusMapper` 看 `ExitCode` 与「stderr 是否含 `warning [`」，不看 JSON。
+36. `WarningParser` 纯函数，夹具用文本，不依赖真 exe。
+37. 详情无字体区；页数列对 `sample.ofd` 为空白。
+38. `-V` 比较 `ofdpipe-mini 0.1.0-beta.2`。
+39. 不要把全量 ofdpipe 的 `--quiet --report temp.json` 抄进 Runner。
+40. PR1 不再包含 Report DTO 夹具。
+
+### 与 PR Plan
+
+仍 PR1 → PR2 → PR3。PR1 换成 stderr 折叠 + 无 DCJS；PR2 启动检查改 mini；PR3 跳过改为 GUI 预检查，手测 `sample.ofd` 不再要求页数 1 / 三字体。

@@ -1,18 +1,19 @@
 # ADR 索引 — OfdPipe GUI
 
-所有 ADR 的输入源为 `docs/design.md`（2026-09-11 评审修订，round 1/2/3）与 grill-with-docs 访谈产出（2026-09-11，R1–R5）。产品决策在 grilling 锁定（K1–K23 + G/H/I/J/L），本文不重开已锁决策；访谈只做压力测试与缺口补记。
+所有 ADR 的输入源为 `docs/design.md` 与 grill-with-docs 访谈产出（2026-09-11，R1–R5 + mini 适配）。产品决策在 grilling 锁定（K1–K23 + G/H/I/J/L + M）；CLI 契约以 ADR-0006 为准。
 
 | ADR | 标题 | 状态 |
 |-----|------|------|
 | 0001 | 运行时与分发形态（xcopy 两文件 + x64） | Accepted |
 | 0002 | 执行模型与进程监督（一文件一进程 / 取消 / 数据丢失） | Accepted |
-| 0003 | 状态机与重试（JSON 为真相 / 映射优先级） | Accepted |
+| 0003 | 状态机与重试（exit/stderr 映射 / 重试） | Accepted |
 | 0004 | 输出路径策略（Sidecar / Flatten 消歧） | Accepted |
 | 0005 | UI 线程模型与生命周期（STA / FormClosing / 无持久化） | Accepted |
+| 0006 | V1 转换引擎改为 ofdpipe-mini | Accepted |
 
 ## 开放问题
 
-无。访谈已于 2026-09-11 R5 收口（K1–K23 + G1–G5 + H1–H3 + I1–I11 + J1–J10 + L1–L5）。
+无。访谈已于 2026-09-11 R5 收口，随后锁定 mini 引擎（M1–M10 / ADR-0006）。
 
 ## round 1 修订（2026-09-11）
 
@@ -47,13 +48,21 @@
 
 ## round 5 grill-with-docs（2026-09-11）
 
-- 0001：版本对等比较规则为 `Trim()` 后 Ordinal 等于 `ofdpipe {ExpectedCliVersion}`（L5）
+- 0001：版本对等比较规则为 `Trim()` 后 Ordinal 等于 `ofdpipe {ExpectedCliVersion}`（L5；随后 M8 改为 `ofdpipe-mini` 前缀）
 - 0002：`ConvertAsync` 不抛；Session 禁止假 `Running`，抛错后续继续（L4）
 - 0003：页数/耗时仅成功两态写入；跳过/失败/取消空白（L2）
 - 0005：取消按钮与 FormClosing 同等确认（L1）；「打开所在文件夹」= 输出 PDF（L3）
 - design.md：文末新增「grill-with-docs R5 评审补记」；对齐 R4 正文漂移（Yield→Delay、FileLength、`int?`、CurrentRow）
 - glossary：新增版本对等 / 取消确认 / 标量列映射 / 打开所在文件夹 / 假 Running 禁止；不变式「无假 Running」
 
+## ofdpipe-mini 适配（2026-09-11）
+
+- **0006**（新）：V1 引擎改为 `ofdpipe-mini.exe`；两路径、无 option；exit+stderr 映射；GUI 侧跳过；无 JSON/DCJS
+- 0001：定位/zip/版本前缀改为 mini
+- 0002：调用串去掉 `--report`/`--quiet`/`--skip-existing`
+- 0003：映射表改为 exit code + `warning [` 行
+- 0004：跳过改为 Session `File.Exists`
+- design.md 文末「ofdpipe-mini 适配补记」（M1–M10）；glossary 同步
 
 ## 状态定义
 
