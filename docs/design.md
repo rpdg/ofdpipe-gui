@@ -6,7 +6,7 @@
 | 作者 | OfdPipe GUI design |
 | 日期 | 2026-09-11 |
 | 状态 | Draft |
-| 修订 | 2026-09-11 评审修订（round 1–2）；grill-with-docs R1–R5；深度推理 R4；mini 适配 M1–M10；**双引擎探测 N1–N10**（见文末「双引擎探测补记」） |
+| 修订 | 2026-09-11 评审修订（round 1–2）；grill-with-docs R1–R5；深度推理 R4；mini 适配 M1–M10；**双引擎探测 N1–N10**（见文末「双引擎探测补记」）；**round 6 复核 2026-09-12**（glossary 双引擎同步）；**PR1–PR3 实施 2026-09-12**（详见 ADR-README） |
 | 产品决策冻结 | grilling 2026-09-11；启动探测以双引擎补记为准；迷你契约以 mini 补记为准（仅当选中 Mini） |
 | 目标 CLI | 同目录优先 `ofdpipe 0.1.0-beta.2`（标准）；否则 `ofdpipe-mini 0.1.0-beta.2`（迷你） |
 | 仓库现状 | 绿场：可有 `ofdpipe.exe` 与/或 `ofdpipe-mini.exe` + `sample.ofd`，无 `.sln` / 无 C# 代码 |

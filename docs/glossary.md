@@ -1,6 +1,6 @@
 # OfdPipe GUI — 术语表
 
-状态：Draft（grill-with-docs 2026-09-11；mini M；双引擎 N）。随 ADR 更新。
+状态：Draft（grill-with-docs 2026-09-11；mini M；双引擎 N；round 6 复核 2026-09-12）。随 ADR 更新。
 
 | 术语 | 定义 |
 |------|------|
@@ -18,9 +18,10 @@
 | **SkipExisting（跳过已存在 PDF）** | 复选框。Session 在启动进程前 `File.Exists(OutputPath)`，命中则 `Skipped`、不调 CLI。mini 无 `--skip-existing`。 |
 | **ConversionSession（Session）** | 串行执行器：遍历 `Status==Pending` 的作业，一次一个，并发=1。`IsRunning` 在 `RunAsync` 入口置 true、`finally` 复位。禁止 `ConfigureAwait(false)`、禁止被 `Task.Run` 包裹。 |
 | **OfdPipeProcessRunner（Runner）** | 进程监督单点：编号步骤 1–6（Start → CopyToAsync stdout/stderr → `ct.Register(TryKill)` → WaitForExit → await copy → UTF-8 解码）。只返回 `FileConversionResult`，**不改** `ConversionJob`。 |
-| **FileConversionResult** | runner 的纯产物：`Killed / ExitCode / StandardErrorText / StandardOutputText / OutputBefore / DeletedIncompleteOutput / StartException`。V1 无 `Report` JSON。状态机以它为输入。 |
-| **WarningParser** | 把 mini stderr 行 `warning [Kind]: message` 折成 `WarningGroup`。V1 不解析 JSON。 |
-| **exit_class** | 全量 ofdpipe JSON 字段。V1 mini **不用**；跳过由 GUI 预检查。 |
+| **FileConversionResult** | runner 的纯产物：`Killed / ExitCode / StandardErrorText / StandardOutputText / OutputBefore / DeletedIncompleteOutput / StartException`；**标准引擎**另有 `Report` / `ParseError`（JSON 缺失或解析失败时为 `null`），**迷你引擎**恒不产生 `Report`（N6）。状态机以它为输入。 |
+| **WarningParser** | **仅迷你引擎**：把 stderr 行 `warning [Kind]: message` 折成 `WarningGroup`。标准引擎走 `ReportParser`（JSON，N6），互不混用。 |
+| **ReportParser** | **仅标准引擎**：用 DCJS 解析 `--report` JSON（`%TEMP%\OfdPipeGui\report-{guid}.json`），取 `items[0]`，折叠 warnings/fonts。迷你引擎无 JSON、不用（N6）。 |
+| **exit_class** | 标准引擎 JSON `items[0]` 字段（`ok` / `exit_class` / `warning_count`）。迷你引擎无 JSON，**不用**；跳过由 GUI 预检查（两引擎相同）。 |
 | **WarningGroup** | 解析后折叠的警告：`(Kind, Message, Count, Hard, Location)`。丢弃原始 162 条列表，网格只显示计数，详情按 kind/message 聚合显示。 |
 | **FontRecord** | 字体记录。标准引擎详情显示；迷你引擎隐藏字体区。 |
 | **OutputSnapshot** | 启动前对目标 `.pdf` 的采样：`(Existed, LastWriteTimeUtc, FileLength)`。取消 Kill 后用于 `ShouldDeleteOutput` 判断（结合大小与时间戳双重校验以补偿 FAT32 2秒精度边界，J5）。 |

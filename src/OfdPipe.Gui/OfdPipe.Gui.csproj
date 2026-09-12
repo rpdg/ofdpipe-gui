@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <PlatformTarget>x64</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <AssemblyName>OfdPipe.Gui</AssemblyName>
+    <AppManifest>app.manifest</AppManifest>
+    <LangVersion>10</LangVersion>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!--
+    K7：Core 源码 Compile-Link 编入本 exe；禁止 ProjectReference Core（否则运行时需要 OfdPipe.Core.dll）。
+    必须 Exclude obj/bin（SDK-style Core 会生成 *.AssemblyInfo.cs/*.AssemblyAttributes.cs，sln 先编 Core 再编 Gui
+    时无 Exclude 会把这些编进 exe 导致 CS0579）。
+  -->
+  <ItemGroup>
+    <Compile Include="..\OfdPipe.Core\**\*.cs"
+             Exclude="..\OfdPipe.Core\obj\**\*.cs;..\OfdPipe.Core\bin\**\*.cs"
+             Link="Core\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- K17：F5 有哪份拷哪份（ofdpipe.exe / ofdpipe-mini.exe / sample.ofd）。不删除仓库根文件。 -->
+  <Target Name="CopyOfdPipeBinaries" AfterTargets="Build">
+    <ItemGroup>
+      <_OfdPipeBin Include="$(MSBuildThisFileDirectory)..\..\ofdpipe.exe"
+                   Condition="Exists('$(MSBuildThisFileDirectory)..\..\ofdpipe.exe')" />
+      <_OfdPipeBin Include="$(MSBuildThisFileDirectory)..\..\ofdpipe-mini.exe"
+                   Condition="Exists('$(MSBuildThisFileDirectory)..\..\ofdpipe-mini.exe')" />
+      <_OfdPipeBin Include="$(MSBuildThisFileDirectory)..\..\sample.ofd"
+                   Condition="Exists('$(MSBuildThisFileDirectory)..\..\sample.ofd')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_OfdPipeBin)"
+          DestinationFolder="$(TargetDir)"
+          SkipUnchangedFiles="true"
+          Condition="'@(_OfdPipeBin)' != ''" />
+  </Target>
+
+</Project>

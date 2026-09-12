@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "summary": {
+    "input_root": ".",
+    "output_root": ".",
+    "total": 1,
+    "ok": 1,
+    "fail": 0,
+    "skipped": 0,
+    "warnings": 162,
+    "elapsed_ms": 282
+  },
+  "items": [
+    {
+      "input": "sample.ofd",
+      "output": "D:/TEMP/x/sample.pdf",
+      "ok": true,
+      "exit_class": "success",
+      "total_pages": 1,
+      "elapsed_ms": 281,
+      "skipped_texts": 0,
+      "warning_count": 162,
+      "warnings": [
+        { "kind": "MissingResource", "message": "DrawParam ID 4 not found in resources", "hard": true },
+        { "kind": "MissingResource", "message": "ColorSpace 5 referenced but not found, defaulting to RGB 8-bit", "hard": true },
+        { "kind": "MissingResource", "message": "seal 1: ColorSpace 4 referenced but not found, defaulting to RGB 8-bit", "location": "seal 1: host-page 1", "hard": true }
+      ],
+      "fonts": [
+        { "name": "Courier New", "missing": false, "hit_count": 6, "source": "System" },
+        { "name": "宋体", "missing": false, "hit_count": 36, "source": "System" },
+        { "name": "楷体", "missing": false, "hit_count": 48, "source": "System" }
+      ]
+    }
+  ]
+}

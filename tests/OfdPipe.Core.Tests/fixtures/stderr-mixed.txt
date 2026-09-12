@@ -1,0 +1,6 @@
+warning [MissingResource]: DrawParam ID 4 not found in resources
+warning [MissingResource]: ColorSpace 5 referenced but not found, defaulting to RGB 8-bit
+error: read D:\no-such.ofd: 系统找不到指定的文件。 (os error 2)
+warning [MissingResource]: seal 1: ColorSpace 4 referenced but not found, defaulting to RGB 8-bit
+warning [MissingResource]: DrawParam ID 4 not found in resources
+warning [MissingResource]: DrawParam ID 4 not found in resources

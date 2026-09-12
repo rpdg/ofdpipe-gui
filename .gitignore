@@ -1,1 +1,17 @@
+# CLI 二进制不提交（CI / 缺 exe 的 checkout 仍能编过 Gui，PostBuild 条件拷贝）
 /*.exe
+
+# 构建产物
+bin/
+obj/
+*.user
+
+# 发布 zip（可重新生成：dotnet build + zip 脚本）
+dist/
+
+# 手测生成物（sample.ofd 是记录夹具；sample.pdf 是转换产物）
+/sample.pdf
+
+# Visual Studio
+.vs/
+*.suo

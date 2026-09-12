@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "summary": { "total": 1, "ok": 0, "fail": 1, "skipped": 0, "warnings": 0, "elapsed_ms": 0 },
+  "items": [
+    {
+      "input": "D:/.../bad.ofd",
+      "output": null,
+      "ok": false,
+      "exit_class": "error",
+      "error": "model error: zip error: invalid Zip archive: Could not find EOCD"
+    }
+  ]
+}

@@ -72,6 +72,14 @@
 - 0001–0003：定位、调用串、映射按引擎分支
 - design.md 文末「双引擎探测补记」（N1–N10）
 
+## round 6 复核 grill-with-docs（2026-09-12）
+
+无新 ADR，无新产品裁决 —— 对 N1–N10 收口后的设计做全量再推演，frontier 仍为空，仅修正 glossary 双引擎同步漂移：
+
+- 复核通过：WaitForExit/TryKill 顺序（Register 先于等待、Kill 与等待并发、`killedFlag` Interlocked、4b Dispose 终结 drain）；管道 1–6 先排空（mini 13 KiB stderr 不死锁）；flatten `used` 全路径种子（含「重新转换」行再分配，I6）；`Progress<T>` STA 构造 + 禁 `ConfigureAwait(false)`；FormClosing `Dispose` 晚于 `!IsRunning`；`ShouldDeleteOutput` 大小/时间戳双比对（FAT32）。
+- glossary：`FileConversionResult` 补回标准引擎的 `Report`/`ParseError`（N6）；`WarningParser`/`exit_class` 标注引擎适用范围；新增 `ReportParser` 词条。
+- **实施（2026-09-12）**：用户明确指令「开始」。PR1–PR3 完成——`OfdPipe.Core`/`OfdPipe.Gui`/`OfdPipe.Core.Tests` 三项目；编译干净（0 警告 0 错误）；49 单测全绿；Gui x64 PE（0x8664）且无 `OfdPipe.Core.dll`；实机对 `sample.ofd` 验证两引擎契约（标准 JSON ok 1 页/162 警告/3 字体；迷你 162 行分 106/54/2）；`dist/OfdPipe.Gui-1.0.0.zip` 含 Gui.exe + config + ofdpipe.exe + ofdpipe-mini.exe；GUI 冒烟启动/响应/优雅关闭通过。
+
 ## 状态定义
 
 - **Proposed**：访谈中提出、待裁决。
