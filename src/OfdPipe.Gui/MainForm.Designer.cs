@@ -63,90 +63,36 @@ namespace OfdPipe.Gui
             Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
 
             var root = new TableLayoutPanel();
+            var topBar = new TableLayoutPanel();
             var toolbar = new FlowLayoutPanel();
+            var sepTop = new Panel();
+            var sepBottomAction = new Panel();
             var outRow = new TableLayoutPanel();
             var runRow = new TableLayoutPanel();
             var runButtons = new FlowLayoutPanel();
-            var sepTop = new Panel();
-            var sepBottom = new Panel();
+            var sepFooter = new Panel();
             var footer = new TableLayoutPanel();
             _gridMenu = new ContextMenuStrip(_components);
 
-            // ——— 工具栏 ———
+            // ——— 顶部栏：文件操作（左） + CLI 版本（右） ———
             _btnAddFiles = new Button { Text = "添加文件", AutoSize = false, Size = new Size(96, 28), Margin = new Padding(0, 0, 6, 0) };
             _btnAddFolder = new Button { Text = "添加文件夹", AutoSize = false, Size = new Size(112, 28), Margin = new Padding(0, 0, 6, 0) };
             _btnRemove = new Button { Text = "移除", AutoSize = false, Size = new Size(68, 28), Margin = new Padding(0, 0, 6, 0) };
-            _btnClear = new Button { Text = "清空", AutoSize = false, Size = new Size(68, 28), Margin = new Padding(0) };
+            _btnClear = new Button { Text = "清空", AutoSize = false, Size = new Size(68, 28), Margin = Padding.Empty };
             _btnAddFiles.Click += OnAddFilesClick;
             _btnAddFolder.Click += OnAddFolderClick;
             _btnRemove.Click += OnRemoveClick;
             _btnClear.Click += OnClearClick;
 
-            toolbar.Dock = DockStyle.Fill;
+            toolbar.AutoSize = true;
             toolbar.FlowDirection = FlowDirection.LeftToRight;
             toolbar.WrapContents = false;
-            toolbar.Padding = new Padding(10, 8, 10, 2);
+            toolbar.Anchor = AnchorStyles.Left;
             toolbar.Margin = Padding.Empty;
             toolbar.Controls.Add(_btnAddFiles);
             toolbar.Controls.Add(_btnAddFolder);
             toolbar.Controls.Add(_btnRemove);
             toolbar.Controls.Add(_btnClear);
-
-            // ——— 输出策略行 ———
-            _lblOutputMode = new Label
-            {
-                Text = "输出：",
-                AutoSize = true,
-                Anchor = AnchorStyles.Left,
-                ForeColor = Color.FromArgb(72, 78, 86),
-                Margin = new Padding(0, 0, 4, 0)
-            };
-            _radSidecar = new RadioButton { Text = "与源文件同目录", AutoSize = true, Checked = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 14, 0) };
-            _radFlatten = new RadioButton { Text = "指定目录", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 6, 0) };
-            _txtFlatten = new TextBox { Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 0, 6, 0) };
-            _btnBrowse = new Button { Text = "浏览…", AutoSize = false, Size = new Size(76, 26), Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 16, 0) };
-            _chkSkip = new CheckBox { Text = "跳过已存在 PDF", AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding.Empty };
-
-            _radSidecar.CheckedChanged += (s, e) => UpdateCommands();
-            _radFlatten.CheckedChanged += (s, e) => UpdateCommands();
-            _txtFlatten.TextChanged += (s, e) => UpdateCommands();
-            _btnBrowse.Click += OnBrowseClick;
-
-            outRow.Dock = DockStyle.Fill;
-            outRow.ColumnCount = 6;
-            outRow.RowCount = 1;
-            outRow.Padding = new Padding(10, 2, 10, 2);
-            outRow.Margin = Padding.Empty;
-            outRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            outRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            outRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            outRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            outRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            outRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            outRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            outRow.Controls.Add(_lblOutputMode, 0, 0);
-            outRow.Controls.Add(_radSidecar, 1, 0);
-            outRow.Controls.Add(_radFlatten, 2, 0);
-            outRow.Controls.Add(_txtFlatten, 3, 0);
-            outRow.Controls.Add(_btnBrowse, 4, 0);
-            outRow.Controls.Add(_chkSkip, 5, 0);
-
-            // ——— 运行行 ———
-            _btnStart = new Button { Text = "开始", AutoSize = false, Size = new Size(88, 28), Margin = new Padding(0, 0, 6, 0) };
-            _btnCancel = new Button { Text = "取消", AutoSize = false, Size = new Size(88, 28), Margin = new Padding(0, 0, 6, 0) };
-            _btnRetry = new Button { Text = "重试失败", AutoSize = false, Size = new Size(96, 28), Margin = Padding.Empty };
-            _btnStart.Click += OnStartClick;
-            _btnCancel.Click += OnCancelClick;
-            _btnRetry.Click += OnRetryClick;
-
-            runButtons.AutoSize = true;
-            runButtons.FlowDirection = FlowDirection.LeftToRight;
-            runButtons.WrapContents = false;
-            runButtons.Anchor = AnchorStyles.Left;
-            runButtons.Margin = Padding.Empty;
-            runButtons.Controls.Add(_btnStart);
-            runButtons.Controls.Add(_btnCancel);
-            runButtons.Controls.Add(_btnRetry);
 
             _lblVersion = new Label
             {
@@ -158,16 +104,16 @@ namespace OfdPipe.Gui
                 Margin = new Padding(12, 0, 0, 0)
             };
 
-            runRow.Dock = DockStyle.Fill;
-            runRow.ColumnCount = 2;
-            runRow.RowCount = 1;
-            runRow.Padding = new Padding(10, 2, 10, 6);
-            runRow.Margin = Padding.Empty;
-            runRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            runRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            runRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            runRow.Controls.Add(runButtons, 0, 0);
-            runRow.Controls.Add(_lblVersion, 1, 0);
+            topBar.Dock = DockStyle.Fill;
+            topBar.ColumnCount = 2;
+            topBar.RowCount = 1;
+            topBar.Padding = new Padding(10, 6, 10, 6);
+            topBar.Margin = Padding.Empty;
+            topBar.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            topBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            topBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            topBar.Controls.Add(toolbar, 0, 0);
+            topBar.Controls.Add(_lblVersion, 1, 0);
 
             sepTop.Dock = DockStyle.Fill;
             sepTop.Margin = Padding.Empty;
@@ -292,9 +238,80 @@ namespace OfdPipe.Gui
             _splitMain.Panel1.Controls.Add(_grid);
             _splitMain.Panel2.Controls.Add(_detailLayout);
 
-            sepBottom.Dock = DockStyle.Fill;
-            sepBottom.Margin = Padding.Empty;
-            sepBottom.BackColor = Color.FromArgb(224, 228, 234);
+            // ——— 底部操作区分隔线（区分详情区与输出/执行区） ———
+            sepBottomAction.Dock = DockStyle.Fill;
+            sepBottomAction.Margin = Padding.Empty;
+            sepBottomAction.BackColor = Color.FromArgb(216, 221, 228);
+
+            // ——— 输出策略行（底部状态栏上方） ———
+            _lblOutputMode = new Label
+            {
+                Text = "输出：",
+                AutoSize = true,
+                Anchor = AnchorStyles.Left,
+                ForeColor = Color.FromArgb(72, 78, 86),
+                Margin = new Padding(0, 0, 4, 0)
+            };
+            _radSidecar = new RadioButton { Text = "与源文件同目录", AutoSize = true, Checked = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 14, 0) };
+            _radFlatten = new RadioButton { Text = "指定目录", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 6, 0) };
+            _txtFlatten = new TextBox { Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 0, 6, 0) };
+            _btnBrowse = new Button { Text = "浏览…", AutoSize = false, Size = new Size(76, 26), Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 16, 0) };
+            _chkSkip = new CheckBox { Text = "跳过已存在 PDF", AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding.Empty };
+
+            _radSidecar.CheckedChanged += (s, e) => UpdateCommands();
+            _radFlatten.CheckedChanged += (s, e) => UpdateCommands();
+            _txtFlatten.TextChanged += (s, e) => UpdateCommands();
+            _btnBrowse.Click += OnBrowseClick;
+
+            outRow.Dock = DockStyle.Fill;
+            outRow.ColumnCount = 6;
+            outRow.RowCount = 1;
+            outRow.Padding = new Padding(10, 4, 10, 2);
+            outRow.Margin = Padding.Empty;
+            outRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            outRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            outRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            outRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            outRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            outRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            outRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            outRow.Controls.Add(_lblOutputMode, 0, 0);
+            outRow.Controls.Add(_radSidecar, 1, 0);
+            outRow.Controls.Add(_radFlatten, 2, 0);
+            outRow.Controls.Add(_txtFlatten, 3, 0);
+            outRow.Controls.Add(_btnBrowse, 4, 0);
+            outRow.Controls.Add(_chkSkip, 5, 0);
+
+            // ——— 运行控制行（靠右对齐） ———
+            _btnRetry = new Button { Text = "重试失败", AutoSize = false, Size = new Size(96, 28), Margin = new Padding(0, 0, 8, 0) };
+            _btnCancel = new Button { Text = "取消", AutoSize = false, Size = new Size(88, 28), Margin = new Padding(0, 0, 8, 0) };
+            _btnStart = new Button { Text = "开始", AutoSize = false, Size = new Size(96, 28), Margin = Padding.Empty };
+            _btnRetry.Click += OnRetryClick;
+            _btnCancel.Click += OnCancelClick;
+            _btnStart.Click += OnStartClick;
+
+            runButtons.AutoSize = true;
+            runButtons.FlowDirection = FlowDirection.LeftToRight;
+            runButtons.WrapContents = false;
+            runButtons.Anchor = AnchorStyles.Right;
+            runButtons.Margin = Padding.Empty;
+            runButtons.Controls.Add(_btnRetry);
+            runButtons.Controls.Add(_btnCancel);
+            runButtons.Controls.Add(_btnStart);
+
+            runRow.Dock = DockStyle.Fill;
+            runRow.ColumnCount = 2;
+            runRow.RowCount = 1;
+            runRow.Padding = new Padding(10, 2, 10, 6);
+            runRow.Margin = Padding.Empty;
+            runRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            runRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            runRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            runRow.Controls.Add(runButtons, 1, 0);
+
+            sepFooter.Dock = DockStyle.Fill;
+            sepFooter.Margin = Padding.Empty;
+            sepFooter.BackColor = Color.FromArgb(224, 228, 234);
 
             // ——— 页脚 ———
             _lblFooter = new Label
@@ -340,23 +357,25 @@ namespace OfdPipe.Gui
             // ——— 根布局 ———
             root.Dock = DockStyle.Fill;
             root.ColumnCount = 1;
-            root.RowCount = 7;
+            root.RowCount = 8;
             root.Margin = Padding.Empty;
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 42F));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 1F));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 1F));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 1F));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
-            root.Controls.Add(toolbar, 0, 0);
-            root.Controls.Add(outRow, 0, 1);
-            root.Controls.Add(runRow, 0, 2);
-            root.Controls.Add(sepTop, 0, 3);
-            root.Controls.Add(_splitMain, 0, 4);
-            root.Controls.Add(sepBottom, 0, 5);
-            root.Controls.Add(footer, 0, 6);
+            root.Controls.Add(topBar, 0, 0);
+            root.Controls.Add(sepTop, 0, 1);
+            root.Controls.Add(_splitMain, 0, 2);
+            root.Controls.Add(sepBottomAction, 0, 3);
+            root.Controls.Add(outRow, 0, 4);
+            root.Controls.Add(runRow, 0, 5);
+            root.Controls.Add(sepFooter, 0, 6);
+            root.Controls.Add(footer, 0, 7);
 
             Controls.Add(root);
 
