@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -22,6 +23,13 @@ namespace OfdPipe.Gui
 
         private bool _forceClose;
         private bool _closing;
+        private bool _splitterInitialized;
+
+        private string _lastDetailError;
+        private string _lastDetailWarn;
+        private string _lastDetailFonts;
+        private string _lastDetailEmpty;
+        private bool _detailInitialized;
 
         public MainForm(DetectedCli detected)
         {
@@ -31,8 +39,10 @@ namespace OfdPipe.Gui
             InitializeComponent();
             ConfigureGrid();
             ConfigureDnd();
+            _splitMain.SizeChanged += (s, e) => InitializeSplitterLayout();
 
             _lblVersion.Text = _detected.ProductName;
+            _toolTip.SetToolTip(_lblVersion, "当前 CLI：" + _detected.ExePath);
             SetEngineUIFeatures();
 
             this.Shown += OnShown;
@@ -41,10 +51,36 @@ namespace OfdPipe.Gui
             UpdateCommands();
         }
 
+        protected override void OnLayout(LayoutEventArgs levent)
+        {
+            base.OnLayout(levent);
+            InitializeSplitterLayout();
+        }
+
+        private void InitializeSplitterLayout()
+        {
+            if (_splitterInitialized || _splitMain == null) return;
+            if (_splitMain.Height < LogicalToDeviceUnits(260)) return;
+
+            int p1Min = Math.Min(LogicalToDeviceUnits(140), _splitMain.Height / 3);
+            int p2Min = Math.Min(LogicalToDeviceUnits(110), _splitMain.Height / 3);
+            _splitMain.Panel1MinSize = p1Min;
+            _splitMain.Panel2MinSize = p2Min;
+
+            int desiredDetail = Math.Max(p2Min, Math.Min(LogicalToDeviceUnits(210), (int)Math.Round(_splitMain.Height * 0.38)));
+            int maxDist = _splitMain.Height - p2Min - _splitMain.SplitterWidth;
+            int dist = Math.Max(p1Min, Math.Min(maxDist, _splitMain.Height - _splitMain.SplitterWidth - desiredDetail));
+            if (dist >= p1Min && dist <= maxDist)
+            {
+                _splitMain.SplitterDistance = dist;
+                _splitMain.FixedPanel = FixedPanel.Panel2;
+                _splitterInitialized = true;
+            }
+        }
+
         private void SetEngineUIFeatures()
         {
-            _lblFontsTitle.Visible = _detected.Engine == CliEngine.Standard;
-            _lblFonts.Visible = _detected.Engine == CliEngine.Standard;
+            UpdateDetail();
         }
 
         private void ConfigureGrid()
@@ -54,51 +90,100 @@ namespace OfdPipe.Gui
             _grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             _grid.AllowUserToDeleteRows = false;
             _grid.AllowUserToAddRows = false;
+            _grid.AllowUserToResizeRows = false;
             _grid.MultiSelect = true;
-            _grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            _grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+            _grid.RowHeadersVisible = false;
+            _grid.ShowCellToolTips = true;
+            _grid.EnableHeadersVisualStyles = false;
+            _grid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+            _grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
+            _grid.GridColor = Color.FromArgb(236, 239, 244);
 
-            _grid.Columns.Add(new DataGridViewTextBoxColumn
+            _grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+            _grid.ColumnHeadersHeight = LogicalToDeviceUnits(30);
+            _grid.RowTemplate.Height = LogicalToDeviceUnits(26);
+
+            var headerBack = Color.FromArgb(245, 247, 250);
+            var headerFore = Color.FromArgb(48, 54, 62);
+            _grid.ColumnHeadersDefaultCellStyle.BackColor = headerBack;
+            _grid.ColumnHeadersDefaultCellStyle.ForeColor = headerFore;
+            _grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = headerBack;
+            _grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = headerFore;
+            _grid.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.False;
+            _grid.ColumnHeadersDefaultCellStyle.Padding = new Padding(4, 0, 4, 0);
+
+            _grid.DefaultCellStyle.ForeColor = Color.FromArgb(30, 34, 40);
+            _grid.DefaultCellStyle.BackColor = SystemColors.Window;
+            _grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(226, 239, 254);
+            _grid.DefaultCellStyle.SelectionForeColor = Color.FromArgb(24, 24, 27);
+            _grid.DefaultCellStyle.Padding = new Padding(4, 0, 4, 0);
+            _grid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(250, 251, 253);
+
+            var colStatus = new DataGridViewTextBoxColumn
             {
                 Name = "colStatus", HeaderText = "状态", DataPropertyName = "Status",
-                FillWeight = 10, ReadOnly = true
-            });
-            _grid.Columns.Add(new DataGridViewTextBoxColumn
+                AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
+                Width = LogicalToDeviceUnits(104), MinimumWidth = LogicalToDeviceUnits(92), ReadOnly = true
+            };
+            var colSource = new DataGridViewTextBoxColumn
             {
                 Name = "colSource", HeaderText = "源 OFD", DataPropertyName = "SourcePath",
-                FillWeight = 30, ReadOnly = true
-            });
-            _grid.Columns.Add(new DataGridViewTextBoxColumn
+                AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
+                FillWeight = 35, MinimumWidth = LogicalToDeviceUnits(140), ReadOnly = true
+            };
+            var colOutput = new DataGridViewTextBoxColumn
             {
                 Name = "colOutput", HeaderText = "输出 PDF", DataPropertyName = "OutputPath",
-                FillWeight = 30, ReadOnly = true
-            });
-            _grid.Columns.Add(new DataGridViewTextBoxColumn
+                AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
+                FillWeight = 35, MinimumWidth = LogicalToDeviceUnits(140), ReadOnly = true
+            };
+            var colPage = new DataGridViewTextBoxColumn
             {
                 Name = "colPage", HeaderText = "页数", DataPropertyName = "PageCount",
-                FillWeight = 6, ReadOnly = true
-            });
-            _grid.Columns.Add(new DataGridViewTextBoxColumn
+                AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
+                Width = LogicalToDeviceUnits(64), MinimumWidth = LogicalToDeviceUnits(58), ReadOnly = true
+            };
+            colPage.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleRight;
+            colPage.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+
+            var colElapsed = new DataGridViewTextBoxColumn
             {
                 Name = "colElapsed", HeaderText = "耗时", DataPropertyName = "ElapsedMs",
-                FillWeight = 8, ReadOnly = true
-            });
-            _grid.Columns.Add(new DataGridViewTextBoxColumn
+                AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
+                Width = LogicalToDeviceUnits(86), MinimumWidth = LogicalToDeviceUnits(72), ReadOnly = true
+            };
+            colElapsed.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleRight;
+            colElapsed.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+
+            var colWarn = new DataGridViewTextBoxColumn
             {
                 Name = "colWarn", HeaderText = "警告", DataPropertyName = "WarningCount",
-                FillWeight = 6, ReadOnly = true
-            });
-            _grid.Columns.Add(new DataGridViewTextBoxColumn
+                AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
+                Width = LogicalToDeviceUnits(64), MinimumWidth = LogicalToDeviceUnits(58), ReadOnly = true
+            };
+            colWarn.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleRight;
+            colWarn.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+
+            var colMsg = new DataGridViewTextBoxColumn
             {
                 Name = "colMsg", HeaderText = "说明", DataPropertyName = "Message",
-                FillWeight = 30, ReadOnly = true
-            });
+                AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
+                FillWeight = 30, MinimumWidth = LogicalToDeviceUnits(120), ReadOnly = true
+            };
+
+            _grid.Columns.AddRange(colStatus, colSource, colOutput, colPage, colElapsed, colWarn, colMsg);
 
             _grid.DataSource = _binding;
             _grid.CellFormatting += OnGridCellFormatting;
+            _grid.CellPainting += OnGridCellPainting;
+            _grid.CellToolTipTextNeeded += OnGridCellToolTipTextNeeded;
+            _grid.Paint += OnGridPaint;
+            _grid.Resize += (s, e) => { if (_binding.Count == 0) _grid.Invalidate(); };
             _grid.CurrentCellChanged += OnGridSelectionChanged;
+            _grid.SelectionChanged += OnGridSelectionChanged;
             _grid.CellMouseDown += OnGridCellMouseDown;
             _grid.CellDoubleClick += OnGridCellDoubleClick;
+            _grid.KeyDown += OnGridKeyDown;
         }
 
         private void ConfigureDnd()
@@ -164,11 +249,27 @@ namespace OfdPipe.Gui
 
             var expected = _detected.ProductName + " " + OfdPipeLocator.ExpectedCliVersion;
             if (string.Equals(version, expected, StringComparison.Ordinal))
+            {
                 _lblVersion.Text = version;
+                _lblVersion.ForeColor = Color.FromArgb(56, 118, 72);
+                _toolTip.SetToolTip(_lblVersion, "当前 CLI：" + _detected.ExePath + Environment.NewLine + "版本：" + version);
+            }
             else if (!string.IsNullOrEmpty(version))
+            {
                 _lblVersion.Text = version + "（版本不匹配）"; // 软警告，不阻止
+                _lblVersion.ForeColor = Color.FromArgb(180, 95, 6);
+                _toolTip.SetToolTip(
+                    _lblVersion,
+                    string.Format(
+                        "当前 CLI：{0}{1}检测到版本：{2}{1}预期版本：{3}{1}仅作提示，不影响正常转换。",
+                        _detected.ExePath, Environment.NewLine, version, expected));
+            }
             else
+            {
                 _lblVersion.Text = _detected.ProductName + "（版本未知）";
+                _lblVersion.ForeColor = Color.FromArgb(115, 120, 128);
+                _toolTip.SetToolTip(_lblVersion, "当前 CLI：" + _detected.ExePath + Environment.NewLine + "未能获取 -V 版本输出。");
+            }
         }
 
         // ——— 命令 ———
@@ -204,6 +305,7 @@ namespace OfdPipe.Gui
                 .Select(r => r.DataBoundItem as ConversionJob)
                 .Where(j => j != null && j.Status != JobStatus.Running)
                 .ToList();
+            if (toRemove.Count == 0) return;
             foreach (var j in toRemove) _binding.Remove(j);
             UpdateCommands();
         }
@@ -502,6 +604,9 @@ namespace OfdPipe.Gui
                 case "colStatus":
                     if (e.Value is JobStatus st)
                     {
+                        var color = GetStatusColor(st);
+                        e.CellStyle.ForeColor = color;
+                        e.CellStyle.SelectionForeColor = color;
                         e.Value = JobStatusMapper.ToDisplayName(st);
                         e.FormattingApplied = true;
                     }
@@ -512,15 +617,117 @@ namespace OfdPipe.Gui
                         e.Value = ms + " ms";
                         e.FormattingApplied = true;
                     }
-                    else e.Value = string.Empty;
+                    else
+                    {
+                        e.Value = string.Empty;
+                        e.FormattingApplied = true;
+                    }
                     break;
                 case "colPage":
-                    if (e.Value == null) { e.Value = string.Empty; e.FormattingApplied = true; }
+                    if (e.Value == null)
+                    {
+                        e.Value = string.Empty;
+                        e.FormattingApplied = true;
+                    }
                     break;
             }
         }
 
-        private void OnGridSelectionChanged(object sender, EventArgs e) => UpdateDetail();
+        private void OnGridCellPainting(object sender, DataGridViewCellPaintingEventArgs e)
+        {
+            if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
+            var col = _grid.Columns[e.ColumnIndex];
+            if (col == null || (col.Name != "colSource" && col.Name != "colOutput")) return;
+
+            var text = e.FormattedValue as string;
+            if (string.IsNullOrEmpty(text)) return;
+
+            e.Paint(e.ClipBounds, DataGridViewPaintParts.All & ~DataGridViewPaintParts.ContentForeground);
+            var bounds = e.CellBounds;
+            bounds.Inflate(-6, -2);
+            if (bounds.Width > 0 && bounds.Height > 0)
+            {
+                bool selected = (e.State & DataGridViewElementStates.Selected) != 0;
+                var foreColor = selected ? e.CellStyle.SelectionForeColor : e.CellStyle.ForeColor;
+                TextRenderer.DrawText(
+                    e.Graphics,
+                    text,
+                    e.CellStyle.Font ?? _grid.Font,
+                    bounds,
+                    foreColor,
+                    TextFormatFlags.PathEllipsis |
+                    TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.Left |
+                    TextFormatFlags.SingleLine |
+                    TextFormatFlags.NoPrefix |
+                    TextFormatFlags.PreserveGraphicsClipping);
+            }
+            e.Handled = true;
+        }
+
+        private void OnGridCellToolTipTextNeeded(object sender, DataGridViewCellToolTipTextNeededEventArgs e)
+        {
+            if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
+            if (!(_grid.Rows[e.RowIndex].DataBoundItem is ConversionJob job)) return;
+            var col = _grid.Columns[e.ColumnIndex];
+            switch (col?.Name)
+            {
+                case "colSource":
+                    e.ToolTipText = job.SourcePath ?? string.Empty;
+                    break;
+                case "colOutput":
+                    e.ToolTipText = job.OutputPath ?? string.Empty;
+                    break;
+                case "colMsg":
+                    e.ToolTipText = job.Message ?? string.Empty;
+                    break;
+            }
+        }
+
+        private void OnGridPaint(object sender, PaintEventArgs e)
+        {
+            if (_binding.Count > 0) return;
+
+            var rect = _grid.ClientRectangle;
+            int headerH = _grid.ColumnHeadersVisible ? _grid.ColumnHeadersHeight : 0;
+            var area = new Rectangle(
+                rect.Left + 16,
+                rect.Top + headerH + 16,
+                Math.Max(0, rect.Width - 32),
+                Math.Max(0, rect.Height - headerH - 32));
+            if (area.Width <= 40 || area.Height <= 40) return;
+
+            const string hint =
+                "将 .ofd 文件或文件夹拖放至此，或点击上方「添加文件」/「添加文件夹」\r\n\r\n" +
+                "支持递归添加子目录；完成后可双击行打开 PDF，或右键查看操作菜单";
+
+            TextRenderer.DrawText(
+                e.Graphics,
+                hint,
+                _grid.Font,
+                area,
+                Color.FromArgb(132, 138, 146),
+                TextFormatFlags.HorizontalCenter |
+                TextFormatFlags.VerticalCenter |
+                TextFormatFlags.WordBreak |
+                TextFormatFlags.NoPrefix);
+        }
+
+        private void OnGridSelectionChanged(object sender, EventArgs e)
+        {
+            if (_closing || IsDisposed) return;
+            UpdateDetail();
+            _btnRemove.Enabled = !_session.IsRunning && HasRemovableSelection();
+        }
+
+        private void OnGridKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Delete && !_session.IsRunning && HasRemovableSelection())
+            {
+                OnRemoveClick(sender, EventArgs.Empty);
+                e.Handled = true;
+            }
+        }
 
         private void OnGridCellMouseDown(object sender, DataGridViewCellMouseEventArgs e)
         {
@@ -547,6 +754,34 @@ namespace OfdPipe.Gui
         }
 
         // ——— UI 状态 ———
+
+        private static Color GetStatusColor(JobStatus status)
+        {
+            switch (status)
+            {
+                case JobStatus.Succeeded:
+                    return Color.FromArgb(22, 128, 57);
+                case JobStatus.SucceededWithWarnings:
+                    return Color.FromArgb(180, 95, 6);
+                case JobStatus.Failed:
+                    return Color.FromArgb(196, 43, 28);
+                case JobStatus.Running:
+                    return Color.FromArgb(0, 102, 204);
+                case JobStatus.Skipped:
+                case JobStatus.Cancelled:
+                    return Color.FromArgb(115, 120, 128);
+                default:
+                    return Color.FromArgb(48, 54, 62);
+            }
+        }
+
+        private bool HasRemovableSelection()
+        {
+            return _grid.SelectedRows
+                .Cast<DataGridViewRow>()
+                .Select(r => r.DataBoundItem as ConversionJob)
+                .Any(j => j != null && j.Status != JobStatus.Running);
+        }
 
         private ConversionJob CurrentJob
         {
@@ -595,11 +830,11 @@ namespace OfdPipe.Gui
 
             _btnAddFiles.Enabled = !running;
             _btnAddFolder.Enabled = !running;
-            _btnRemove.Enabled = !running;
-            _btnClear.Enabled = !running;
+            _btnRemove.Enabled = !running && HasRemovableSelection();
+            _btnClear.Enabled = !running && _binding.Count > 0;
             _radSidecar.Enabled = !running;
             _radFlatten.Enabled = !running;
-            _btnBrowse.Enabled = !running;
+            _btnBrowse.Enabled = !running && flatten;
             _chkSkip.Enabled = !running;
             _txtFlatten.Enabled = !running && flatten;
 
@@ -609,18 +844,19 @@ namespace OfdPipe.Gui
 
             _gridMenu.Enabled = !running;
 
+            if (_binding.Count == 0)
+                _grid.Invalidate();
+
             // 列表操作（增/删/清空/重试/重新转换）只走 UpdateCommands，
             // 必须在同一处刷新页脚与进度条，否则结束后仍显示旧批次统计（List ops UI 漂移）。
             UpdateProgress();
             UpdateFooter();
+            UpdateDetail();
         }
 
         private void OnJobUpdated(ConversionJob job)
         {
             if (_closing || IsDisposed) return;
-            UpdateDetail();
-            UpdateProgress();
-            UpdateFooter();
             UpdateCommands();
         }
 
@@ -630,14 +866,17 @@ namespace OfdPipe.Gui
             {
                 _progress.Maximum = 1;
                 _progress.Value = 0;
+                _lblProgressPct.Text = string.Empty;
                 return;
             }
             var terminalIds = _binding
                 .Where(j => _runIds.Contains(j.Id) && IsTerminalState(j.Status))
                 .Select(j => j.Id)
                 .ToHashSet();
+            int done = _runIds.Count(id => terminalIds.Contains(id));
             _progress.Maximum = _runIds.Count;
-            _progress.Value = _runIds.Count(id => terminalIds.Contains(id));
+            _progress.Value = done;
+            _lblProgressPct.Text = (done * 100 / _runIds.Count) + "%";
         }
 
         private static bool IsTerminalState(JobStatus st) =>
@@ -671,41 +910,113 @@ namespace OfdPipe.Gui
         private void UpdateDetail()
         {
             var job = CurrentJob;
-            if (job == null)
+            string errorText = job?.ErrorText ?? string.Empty;
+            string warnText = FormatWarningDetail(job?.WarningGroups);
+            string fontsText = FormatFontsDetail(job);
+
+            bool showError = !string.IsNullOrEmpty(errorText);
+            bool showWarn = !string.IsNullOrEmpty(warnText);
+            bool showFonts = _detected.Engine == CliEngine.Standard && !string.IsNullOrEmpty(fontsText);
+            bool showEmpty = !showError && !showWarn && !showFonts;
+
+            string emptyText = !showEmpty
+                ? string.Empty
+                : (job == null
+                    ? "未选中文件"
+                    : (job.Status == JobStatus.Pending ? "等待转换，暂无详情" : "当前文件无错误或警告详情"));
+
+            if (_detailInitialized &&
+                string.Equals(_lastDetailError, errorText, StringComparison.Ordinal) &&
+                string.Equals(_lastDetailWarn, warnText, StringComparison.Ordinal) &&
+                string.Equals(_lastDetailFonts, fontsText, StringComparison.Ordinal) &&
+                string.Equals(_lastDetailEmpty, emptyText, StringComparison.Ordinal))
             {
-                _txtError.Text = string.Empty;
-                _lblWarnSummary.Text = string.Empty;
-                _lblFonts.Text = string.Empty;
                 return;
             }
 
-            _txtError.Text = job.ErrorText ?? string.Empty;
+            _detailInitialized = true;
+            _lastDetailError = errorText;
+            _lastDetailWarn = warnText;
+            _lastDetailFonts = fontsText;
+            _lastDetailEmpty = emptyText;
 
-            // 警告摘要：MissingResource 162（先按 kind 合计），再 (kind, message) ×n
-            if (job.WarningGroups == null || job.WarningGroups.Count == 0)
+            if (_txtError.Text != errorText)
+                _txtError.Text = errorText;
+            if (_txtWarnSummary.Text != warnText)
+                _txtWarnSummary.Text = warnText;
+            if (_txtFonts.Text != fontsText)
+                _txtFonts.Text = fontsText;
+            if (_lblDetailEmpty.Text != emptyText)
+                _lblDetailEmpty.Text = emptyText;
+
+            _detailLayout.SuspendLayout();
+            try
             {
-                _lblWarnSummary.Text = string.Empty;
+                _lblErrorTitle.Visible = showError;
+                _txtError.Visible = showError;
+                _lblWarnTitle.Visible = showWarn;
+                _txtWarnSummary.Visible = showWarn;
+                _lblFontsTitle.Visible = showFonts;
+                _txtFonts.Visible = showFonts;
+                _lblDetailEmpty.Visible = showEmpty;
+
+                _lblWarnTitle.Margin = showError ? new Padding(0, 6, 0, 3) : new Padding(0, 0, 0, 3);
+                _lblFontsTitle.Margin = (showError || showWarn) ? new Padding(0, 6, 0, 3) : new Padding(0, 0, 0, 3);
+
+                SetDetailRow(0, showError, SizeType.AutoSize, 0F);
+                SetDetailRow(1, showError, SizeType.Percent, showWarn ? 50F : 100F);
+
+                SetDetailRow(2, showWarn, SizeType.AutoSize, 0F);
+                SetDetailRow(3, showWarn, SizeType.Percent, showError ? 50F : 100F);
+
+                SetDetailRow(4, showFonts, SizeType.AutoSize, 0F);
+                if (!showFonts)
+                    SetDetailRow(5, false, SizeType.Absolute, 0F);
+                else if (!showError && !showWarn)
+                    SetDetailRow(5, true, SizeType.Percent, 100F);
+                else
+                    SetDetailRow(5, true, SizeType.Absolute, LogicalToDeviceUnits(48));
+
+                SetDetailRow(6, showEmpty, SizeType.Percent, 100F);
+            }
+            finally
+            {
+                _detailLayout.ResumeLayout(true);
+            }
+        }
+
+        private void SetDetailRow(int row, bool visible, SizeType sizeType, float value)
+        {
+            var style = _detailLayout.RowStyles[row];
+            if (!visible)
+            {
+                style.SizeType = SizeType.Absolute;
+                style.Height = 0F;
             }
             else
             {
-                var byKind = job.WarningGroups.GroupBy(g => g.Kind ?? string.Empty);
-                var lines = new List<string>();
-                foreach (var gk in byKind)
-                    lines.Add(string.Format("{0}  {1}", gk.Key, gk.Sum(x => x.Count)));
-                foreach (var g in job.WarningGroups)
-                    lines.Add(string.Format("  {0} × {1}", g.Message, g.Count));
-                _lblWarnSummary.Text = string.Join(Environment.NewLine, lines);
+                style.SizeType = sizeType;
+                style.Height = value;
             }
+        }
 
-            if (_detected.Engine == CliEngine.Standard && job.Fonts != null && job.Fonts.Count > 0)
-            {
-                _lblFonts.Text = string.Join(", ",
-                    job.Fonts.Select(f => f.Name + (f.Missing ? "（缺失）" : "")));
-            }
-            else
-            {
-                _lblFonts.Text = string.Empty;
-            }
+        private static string FormatWarningDetail(IList<WarningGroup> groups)
+        {
+            if (groups == null || groups.Count == 0) return string.Empty;
+            var byKind = groups.GroupBy(g => g.Kind ?? string.Empty);
+            var lines = new List<string>();
+            foreach (var gk in byKind)
+                lines.Add(string.Format("{0}  {1}", gk.Key, gk.Sum(x => x.Count)));
+            foreach (var g in groups)
+                lines.Add(string.Format("  {0} × {1}", g.Message, g.Count));
+            return string.Join(Environment.NewLine, lines);
+        }
+
+        private string FormatFontsDetail(ConversionJob job)
+        {
+            if (_detected.Engine != CliEngine.Standard || job?.Fonts == null || job.Fonts.Count == 0)
+                return string.Empty;
+            return string.Join(", ", job.Fonts.Select(f => f.Name + (f.Missing ? "（缺失）" : "")));
         }
 
         private async void OnFormClosing(object sender, FormClosingEventArgs e)
