@@ -12,9 +12,6 @@ namespace OfdPipe.Core
         public const string StandardExeName = "ofdpipe.exe";
         public const string MiniExeName = "ofdpipe-mini.exe";
 
-        /// <summary>预期 CLI 版本（I7）；随发布更新。版本对等比较以此为基准。</summary>
-        public const string ExpectedCliVersion = "0.1.0-beta.2";
-
         /// <summary>探测同目录 CLI。返回 null 表示两者都缺失。</summary>
         public static DetectedCli TryDetect()
         {

@@ -6,7 +6,7 @@
 | 作者 | OfdPipe GUI design |
 | 日期 | 2026-09-11 |
 | 状态 | Draft |
-| 修订 | 2026-09-11 评审修订（round 1–2）；grill-with-docs R1–R5；深度推理 R4；mini 适配 M1–M10；**双引擎探测 N1–N10**（见文末「双引擎探测补记」）；**round 6 复核 2026-09-12**（glossary 双引擎同步）；**PR1–PR3 实施 2026-09-12**（详见 ADR-README） |
+| 修订 | 2026-09-11 评审修订（round 1–2）；grill-with-docs R1–R5；深度推理 R4；mini 适配 M1–M10；**双引擎探测 N1–N10**（见文末「双引擎探测补记」）；**round 6 复核 2026-09-12**（glossary 双引擎同步）；**PR1–PR3 实施 2026-09-12**（详见 ADR-README）；**2026-11-30 变更**：移除 CLI 版本匹配告警，仅直接展示 `-V` 版本号 |
 | 产品决策冻结 | grilling 2026-09-11；启动探测以双引擎补记为准；迷你契约以 mini 补记为准（仅当选中 Mini） |
 | 目标 CLI | 同目录优先 `ofdpipe 0.1.0-beta.2`（标准）；否则 `ofdpipe-mini 0.1.0-beta.2`（迷你） |
 | 仓库现状 | 绿场：可有 `ofdpipe.exe` 与/或 `ofdpipe-mini.exe` + `sample.ofd`，无 `.sln` / 无 C# 代码 |
@@ -104,7 +104,7 @@
 | K12 | stderr/stdout：固定顺序 1–6 排空，UTF-8。禁止 WaitForExit 后再读。标准有 `--quiet`（stderr 小）；迷你不能 quiet（`sample.ofd` ~13 KiB / 162 行）——迷你路径更必须先排空 | 管道满则死锁。 |
 | K13 | 网格：`DataGridView` + `BindingList<ConversionJob>`，`AutoGenerateColumns=false`。`Progress<T>` 必须在 STA/UI 线程构造。`RunAsync` 从 UI `async` 处理器 `await`，**禁止** `ConfigureAwait(false)`，**禁止** `Task.Run(session.RunAsync)`。Runner **只返回** `FileConversionResult`，**不得** 在 `Task.Run` 里改 `ConversionJob` | `BindingList` 跨线程 `PropertyChanged` 会抛 `InvalidOperationException`。 |
 | K14 | V1 **不** 写 AppData 设置。每次启动：sidecar、不跳过、输出目录为空 | 工具以 xcopy 为主，避免「U 盘拷走后仍读本机 AppData」；体积与测试面更小。 |
-| K15 | 启动：N1 选定引擎后 `TryGetVersionAsync(已选 exe)` best-effort，禁止 UI 线程 `Wait`。比较串：标准 `ofdpipe {ExpectedCliVersion}`，迷你 `ofdpipe-mini {ExpectedCliVersion}`。失败/空串 → 「{产品}（版本未知）」；不匹配 → 软警告。永不阻止启动 | 两种 `-V` 前缀不同。 |
+| K15 | 启动：N1 选定引擎后 `TryGetVersionAsync(已选 exe)` best-effort，禁止 UI 线程 `Wait`。有输出则直接展示 `-V` 首行版本号（不做版本匹配校验）；失败/超时/空串 → 「{产品}（版本未知）」。永不阻止启动 | CLI 独立迭代时避免硬编码版本误报。 |
 | K16 | 无日志服务。结果在网格。可选「复制错误到剪贴板」。GUI 未处理异常：Start 处理器 `try/catch` → `MessageBox`；其余走 WinForms 默认 | V1 范围。 |
 | K17 | 测试不要求存在任一 CLI。PostBuild **分别**条件拷贝仓库根 `ofdpipe.exe` 与 `ofdpipe-mini.exe`（各自 `Exists`）。`sample.ofd` 仅手测 | F5 有哪份拷哪份。 |
 | K18 | 重试：按钮「重试失败」把 `Failed` **和** `Cancelled` 置回 `Pending`，并 **清零结果字段**。进入 `Running` 时再清一次。已成功/跳过不动 | 否则网格会残留 162 警告和旧说明。 |
@@ -754,12 +754,11 @@ flowchart TD
   M --> E
   E --> F["Shown: TryGetVersionAsync(已选 exe) 不 Wait"]
   F --> I[用户立即可以操作]
-  F -->|Trim 等于 产品 空格 ExpectedCliVersion| G[状态栏 = stdout Trim]
-  F -->|有输出但不匹配| Gw[状态栏软警告]
-  F -->|失败 / 超时 / 空串| H["状态栏: 产品（版本未知）"]
+  F -->|有非空 stdout| G[界面展示 -V 首行版本号]
+  F -->|失败 / 超时 / 空串| H["界面展示: 产品（版本未知）"]
 ```
 
-定位只在 `BaseDirectory`，不搜 PATH。产品名：标准 `ofdpipe`，迷你 `ofdpipe-mini`。比较：`string.Equals(stdout.Trim(), product + " " + ExpectedCliVersion, Ordinal)`。`ExpectedCliVersion = "0.1.0-beta.2"`。引擎在 `Program.Main` 选定后冻结，传给 `MainForm`，运行中不换。
+定位只在 `BaseDirectory`，不搜 PATH。产品名：标准 `ofdpipe`，迷你 `ofdpipe-mini`。启动后异步执行 `-V`，有输出则直接展示首行非空文本（不做版本匹配告警）；失败或超时展示「`{产品}`（版本未知）」。引擎在 `Program.Main` 选定后冻结，传给 `MainForm`，运行中不换。
 
 V1 **不做** 自定义 .NET 4.8 检测；缺失时由 OS 显示「需要安装 .NET Framework」类对话框即可。
 
@@ -1900,7 +1899,7 @@ warning [MissingResource]: seal 1: ColorSpace 4 referenced but not found, defaul
 | **N5** | 映射：公共前缀（跳过 / Killed / 启动失败）之后，标准走 JSON `items[0]`，迷你走 exit + `warning [`。 |
 | **N6** | 标准：`ReportParser` + DCJS + temp JSON（K8/K9 对标准恢复）。迷你：`WarningParser`，不写 report。Core **同时**包含两套解析器，运行时只走已选引擎。 |
 | **N7** | `ElapsedMs` 两边 Stopwatch，仅成功两态。`PageCount`/`Fonts` 仅标准从 JSON 填。迷你 `WarningCount` 为折叠行数。 |
-| **N8** | `-V` 打在**已选 exe** 上。比较 `"{ProductName} {ExpectedCliVersion}"`：`ofdpipe 0.1.0-beta.2` 或 `ofdpipe-mini 0.1.0-beta.2`。 |
+| **N8** | `-V` 打在**已选 exe** 上。不做预期版本字符串比对；有输出直接展示首行版本号，失败/超时/空串展示「`{ProductName}`（版本未知）」（取代早期 G3/L5/M8/I7 的 `ExpectedCliVersion` 硬编码比较）。 |
 | **N9** | zip = Gui.exe + `.config` + **至少一份** CLI。可带两份。PostBuild 对两个 exe 分别 `Exists` 拷贝。 |
 | **N10** | 管道 1–6 共用。迷你 stderr 更大，更不能 WaitForExit 后再读。标准 Kill 路径不读 JSON；迷你 Kill 路径不折叠 warning。 |
 

@@ -247,22 +247,12 @@ namespace OfdPipe.Gui
 
             if (_closing || IsDisposed) return;
 
-            var expected = _detected.ProductName + " " + OfdPipeLocator.ExpectedCliVersion;
-            if (string.Equals(version, expected, StringComparison.Ordinal))
+            var displayVersion = FirstNonEmptyTrimmedLine(version);
+            if (!string.IsNullOrEmpty(displayVersion))
             {
-                _lblVersion.Text = version;
-                _lblVersion.ForeColor = Color.FromArgb(56, 118, 72);
-                _toolTip.SetToolTip(_lblVersion, "当前 CLI：" + _detected.ExePath + Environment.NewLine + "版本：" + version);
-            }
-            else if (!string.IsNullOrEmpty(version))
-            {
-                _lblVersion.Text = version + "（版本不匹配）"; // 软警告，不阻止
-                _lblVersion.ForeColor = Color.FromArgb(180, 95, 6);
-                _toolTip.SetToolTip(
-                    _lblVersion,
-                    string.Format(
-                        "当前 CLI：{0}{1}检测到版本：{2}{1}预期版本：{3}{1}仅作提示，不影响正常转换。",
-                        _detected.ExePath, Environment.NewLine, version, expected));
+                _lblVersion.Text = displayVersion;
+                _lblVersion.ForeColor = Color.FromArgb(72, 78, 86);
+                _toolTip.SetToolTip(_lblVersion, "当前 CLI：" + _detected.ExePath + Environment.NewLine + "版本：" + displayVersion);
             }
             else
             {
@@ -270,6 +260,21 @@ namespace OfdPipe.Gui
                 _lblVersion.ForeColor = Color.FromArgb(115, 120, 128);
                 _toolTip.SetToolTip(_lblVersion, "当前 CLI：" + _detected.ExePath + Environment.NewLine + "未能获取 -V 版本输出。");
             }
+        }
+
+        private static string FirstNonEmptyTrimmedLine(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            using (var reader = new StringReader(text))
+            {
+                string line;
+                while ((line = reader.ReadLine()) != null)
+                {
+                    var trimmed = line.Trim();
+                    if (trimmed.Length > 0) return trimmed;
+                }
+            }
+            return null;
         }
 
         // ——— 命令 ———
