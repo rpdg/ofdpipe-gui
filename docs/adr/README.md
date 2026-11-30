@@ -80,6 +80,14 @@
 - glossary：`FileConversionResult` 补回标准引擎的 `Report`/`ParseError`（N6）；`WarningParser`/`exit_class` 标注引擎适用范围；新增 `ReportParser` 词条。
 - **实施（2026-09-12）**：用户明确指令「开始」。PR1–PR3 完成——`OfdPipe.Core`/`OfdPipe.Gui`/`OfdPipe.Core.Tests` 三项目；编译干净（0 警告 0 错误）；49 单测全绿；Gui x64 PE（0x8664）且无 `OfdPipe.Core.dll`；实机对 `sample.ofd` 验证两引擎契约（标准 JSON ok 1 页/162 警告/3 字体；迷你 162 行分 106/54/2）；`dist/OfdPipe.Gui-1.0.0.zip` 含 Gui.exe + config + ofdpipe.exe + ofdpipe-mini.exe；GUI 冒烟启动/响应/优雅关闭通过。
 
+## ofdpipe-trial 兜底（2026-11-30）
+
+用户指令（非 ADR 级裁决，引擎复用 `Mini`，无新产品裁决）：
+
+- 启动探测三段式：`ofdpipe.exe` → `ofdpipe-mini.exe` → （兜底）`ofdpipe-trial.exe`。trial 仅当前两份都没有时选用；契约同迷你（仅两路径，exit + stderr 为真相），产品名 `ofdpipe-trial`。
+- `OfdPipeLocator` 新增 `TrialExeName` 常量与兜底分支；`DetectedCli.ProductName` 文档扩为三值；`Program` 缺失提示点名三个文件名；Gui csproj F5 拷贝规则加入 `ofdpipe-trial.exe`（有哪份拷哪份，与定位清单保持一致）。
+- glossary 新增「ofdpipe-trial（试用兜底）」词条，CliEngine/版本对等/托管单 exe 词条同步。
+
 ## 状态定义
 
 - **Proposed**：访谈中提出、待裁决。

@@ -6,7 +6,8 @@
 |------|------|
 | **ofdpipe（标准引擎）** | 同目录 `ofdpipe.exe`。探测时优先选用。调用 `--quiet --report`；结果以 JSON 为真相；可填页数/字体。 |
 | **ofdpipe-mini（迷你引擎）** | 同目录 `ofdpipe-mini.exe`。仅当没有标准 exe 时选用。用法 `<input.ofd> [output.pdf]`；结果以 exit + stderr 折叠为真相；无页数/字体。 |
-| **CliEngine / DetectedCli** | 启动时冻结的引擎选择：`Standard` 或 `Mini`，含 exe 路径与产品名。运行中不换。 |
+| **ofdpipe-trial（试用兜底）** | 同目录 `ofdpipe-trial.exe`。仅当 ofdpipe / ofdpipe-mini 都没有时兜底选用；复用迷你契约（仅两路径，exit + stderr 为真相），无页数/字体。 |
+| **CliEngine / DetectedCli** | 启动时冻结的引擎选择：`Standard` 或 `Mini`（ofdpipe-trial 复用 `Mini`），含 exe 路径与产品名。运行中不换。 |
 | **OfdPipe.Gui（Gui）** | 本仓库交付的 WinForms x64 WinExe。作业列表 + 进程监督器，不是 OFD 解析器。 |
 | **OfdPipe.Core（Core）** | 无 WinForms 依赖的逻辑源码集（classlib 供测试单独编译）。**运行时不存在 `OfdPipe.Core.dll`** —— Core 的 `.cs` 被 Compile-Link 编入 `OfdPipe.Gui.exe`。 |
 | **ConversionJob** | 一个输入文件的工作行。持有 `Id`、`SourcePath`、`OutputPath`、`Status` 与结果字段，实现 `INotifyPropertyChanged`，绑定进 `BindingList`。 |
@@ -34,7 +35,7 @@
 | **单轮 CTS（I3）** | 每次「开始」新建 `CancellationTokenSource`；取消 / FormClosing 作用于本轮 CTS；`RunAsync` 结束后 dispose。已取消 token 不可复用（否则下一轮静默空转）。 |
 | **单实例（Mutex）** | `Program.Main` 以静态类字段持有命名 Mutex（`private static Mutex _appMutex`，防 GC 提前回收，J10）保证单实例；第二实例弹「已在运行」即退。防止两个 GUI 并行转换同一输入/输出互踩（grilling H1）。 |
 | **TryGetVersionAsync** | 对**已选 exe** best-effort `-V`（3s 超时 TryKill）。比较 `{ProductName} {ExpectedCliVersion}`。永不阻止启动。禁止 UI 线程同步 Wait。 |
-| **版本对等（L5 / N8）** | `stdout.Trim()` 等于 `{ProductName} {ExpectedCliVersion}`（`ofdpipe` 或 `ofdpipe-mini`）。不用 `Contains`。 |
+| **版本对等（L5 / N8）** | `stdout.Trim()` 等于 `{ProductName} {ExpectedCliVersion}`（`ofdpipe` / `ofdpipe-mini` / `ofdpipe-trial`）。不用 `Contains`。 |
 | **取消确认（L1）** | 工具栏「取消」与 FormClosing 使用同等风险文案（点名覆盖已有 PDF 可能无法恢复）。否 → 不取消。确认时不禁用整个窗体。 |
 | **标量列映射（L2 / N7）** | 耗时两边 Stopwatch（仅成功两态）。页数/字体仅标准引擎从 JSON 填。迷你页数空白、隐藏字体区。警告计数：标准 JSON / 迷你折叠行数。 |
 | **打开所在文件夹（L3）** | 右键菜单项：对规划的输出 PDF 路径 `explorer /select`。不是源 OFD。 |
@@ -46,7 +47,7 @@
 - **串行**：任意时刻至多一个 Session 在跑；至多一个已选 CLI **转换**进程由 GUI 管理（`-V` 为旁路，3s 内自杀——I10）。
 - **单实例**：任意时刻至多一个 GUI 进程，因此至多一个 Session、至多一个受管转换进程（I10）。
 - **UI 线程唯一写者**：`ConversionJob` 的所有赋值都在 UI 线程（Session await 后、`Progress<T>` 回调）。Runner 在 `Task.Run` 里绝不碰绑定属性。
-- **托管单 exe**：运行时托管面只有 `OfdPipe.Gui.exe`（+ `.config`）。同目录至少一份 CLI（`ofdpipe.exe` 与/或 `ofdpipe-mini.exe`）。不得再引入运行时托管 DLL。
+- **托管单 exe**：运行时托管面只有 `OfdPipe.Gui.exe`（+ `.config`）。同目录至少一份 CLI（`ofdpipe.exe` 与/或 `ofdpipe-mini.exe`，兜底计 `ofdpipe-trial.exe`）。不得再引入运行时托管 DLL。
 - **CLI 是唯一转换来源**：GUI 不解析 OFD、不译错误串。标准看 JSON；迷你看 exit + stderr 折叠。
 - **引擎冻结**：一次进程只使用 `TryDetect()` 的结果，不热切换。
 - **无假 Running**：`IsRunning==false` 时作业列表中不得仍有 `Status==Running` 的行（L4）。

@@ -29,7 +29,7 @@ namespace OfdPipe.Gui
             if (cli == null)
             {
                 MessageBox.Show(
-                    "未找到 ofdpipe.exe 或 ofdpipe-mini.exe。请将其中至少一个与 OfdPipe.Gui.exe 放在同一目录后重新启动。",
+                    "未找到 ofdpipe.exe、ofdpipe-mini.exe 或 ofdpipe-trial.exe。请将其中至少一个与 OfdPipe.Gui.exe 放在同一目录后重新启动。",
                     "OfdPipe.Gui",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);

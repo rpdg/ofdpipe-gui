@@ -28,13 +28,15 @@
              Link="Core\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
-  <!-- K17：F5 有哪份拷哪份（ofdpipe.exe / ofdpipe-mini.exe / sample.ofd）。不删除仓库根文件。 -->
+  <!-- K17：F5 有哪份拷哪份（ofdpipe.exe / ofdpipe-mini.exe / ofdpipe-trial.exe / sample.ofd）。不删除仓库根文件。 -->
   <Target Name="CopyOfdPipeBinaries" AfterTargets="Build">
     <ItemGroup>
       <_OfdPipeBin Include="$(MSBuildThisFileDirectory)..\..\ofdpipe.exe"
                    Condition="Exists('$(MSBuildThisFileDirectory)..\..\ofdpipe.exe')" />
       <_OfdPipeBin Include="$(MSBuildThisFileDirectory)..\..\ofdpipe-mini.exe"
                    Condition="Exists('$(MSBuildThisFileDirectory)..\..\ofdpipe-mini.exe')" />
+      <_OfdPipeBin Include="$(MSBuildThisFileDirectory)..\..\ofdpipe-trial.exe"
+                   Condition="Exists('$(MSBuildThisFileDirectory)..\..\ofdpipe-trial.exe')" />
       <_OfdPipeBin Include="$(MSBuildThisFileDirectory)..\..\sample.ofd"
                    Condition="Exists('$(MSBuildThisFileDirectory)..\..\sample.ofd')" />
     </ItemGroup>
