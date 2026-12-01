@@ -226,7 +226,7 @@ Post-build 把仓库根的 `ofdpipe-mini.exe`、`sample.ofd` 复制到 GUI `$(Ta
 | 输出: ● 与源文件同目录  ○ 指定目录 [浏览…]   □ 跳过已存在 PDF     |
 | [开始] [取消] [重试失败]                    ofdpipe 0.1.0-beta.2  |
 +------------------------------------------------------------------+
-| 状态 | 源 OFD | 输出 PDF | 页数 | 耗时 | 警告 | 说明               |
+| 状态 | 源 OFD | 输出 PDF | 页数 | 耗时 | 说明                       |
 | ... DataGridView ...                                              |
 +------------------------------------------------------------------+
 | 详情（选中行）：错误原文 / 警告摘要（kind + 次数）                 |
@@ -263,12 +263,11 @@ flowchart LR
 
 **网格绑定（必须）：**
 
-- `DataGridView.AutoGenerateColumns = false`。只建这 7 列，否则 `Id` / `ErrorText` / `WarningGroups` / `Fonts` / `ProcessExitCode` / `ExitClass` 会自动出列。
+- `DataGridView.AutoGenerateColumns = false`。只建这 6 列，否则 `Id` / `ErrorText` / `WarningCount` / `WarningGroups` / `Fonts` / `ProcessExitCode` / `ExitClass` 会自动出列。
 - 「状态」：`DataPropertyName = Status`，在 `CellFormatting`（或只读属性 `StatusDisplay`）里映射为中文表，**不要**显示枚举名 `SucceededWithWarnings`。
 - 「源 OFD」→ `SourcePath`；「输出 PDF」→ `OutputPath`。
 - 「页数」→ `PageCount`；`null` 显示空白，不显示 0（跳过/失败尚未转换时）。
 - 「耗时」→ `ElapsedMs`；有值显示 `{n} ms`，`null` 显示空白。
-- 「警告」→ `WarningCount`（整数）。
 - 「说明」→ `Message`。
 
 ### 转换时序
@@ -718,7 +717,7 @@ public sealed class FontRecord
 3. **字体**：标准引擎显示（可空表）；迷你引擎 **隐藏** 字体区。
 4. **多选（J7 取代 I8）**：`SelectionMode = FullRowSelect`、`ReadOnly = true`、`AllowUserToDeleteRows = false`。详情面板取 `CurrentRow?.DataBoundItem`（无当前行则清空详情）。**不要**直接访问 `SelectedRows[0]`（点单元格时可能为空并抛越界）。
 
-网格「警告」列只显示整数 `WarningCount`。「说明」列：失败用错误第一行；成功(警告)用 `kind ×count` 以分号拼接。
+「说明」列：失败用错误第一行；成功(警告)用 `kind ×count` 以分号拼接；总警告数与明细见下方详情区。
 
 双击行：若状态 ∈ {`Succeeded`, `SucceededWithWarnings`} 且 `File.Exists(OutputPath)`，则
 

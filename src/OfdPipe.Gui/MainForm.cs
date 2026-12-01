@@ -129,13 +129,13 @@ namespace OfdPipe.Gui
             {
                 Name = "colSource", HeaderText = "源 OFD", DataPropertyName = "SourcePath",
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
-                FillWeight = 35, MinimumWidth = LogicalToDeviceUnits(140), ReadOnly = true
+                FillWeight = 41, MinimumWidth = LogicalToDeviceUnits(160), ReadOnly = true
             };
             var colOutput = new DataGridViewTextBoxColumn
             {
                 Name = "colOutput", HeaderText = "输出 PDF", DataPropertyName = "OutputPath",
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
-                FillWeight = 35, MinimumWidth = LogicalToDeviceUnits(140), ReadOnly = true
+                FillWeight = 41, MinimumWidth = LogicalToDeviceUnits(160), ReadOnly = true
             };
             var colPage = new DataGridViewTextBoxColumn
             {
@@ -155,23 +155,14 @@ namespace OfdPipe.Gui
             colElapsed.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleRight;
             colElapsed.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
 
-            var colWarn = new DataGridViewTextBoxColumn
-            {
-                Name = "colWarn", HeaderText = "警告", DataPropertyName = "WarningCount",
-                AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
-                Width = LogicalToDeviceUnits(64), MinimumWidth = LogicalToDeviceUnits(58), ReadOnly = true
-            };
-            colWarn.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleRight;
-            colWarn.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
-
             var colMsg = new DataGridViewTextBoxColumn
             {
                 Name = "colMsg", HeaderText = "说明", DataPropertyName = "Message",
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
-                FillWeight = 30, MinimumWidth = LogicalToDeviceUnits(120), ReadOnly = true
+                FillWeight = 18, MinimumWidth = LogicalToDeviceUnits(110), ReadOnly = true
             };
 
-            _grid.Columns.AddRange(colStatus, colSource, colOutput, colPage, colElapsed, colWarn, colMsg);
+            _grid.Columns.AddRange(colStatus, colSource, colOutput, colPage, colElapsed, colMsg);
 
             _grid.DataSource = _binding;
             _grid.CellFormatting += OnGridCellFormatting;
